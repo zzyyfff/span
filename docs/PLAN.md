@@ -337,7 +337,7 @@ Two skills + shipped reference data + the Stop hook, grouped under `~/.claude/sk
 ### Phase 1.5 (add only if Phase 1 surfaces need)
 
 - Cross-handoff ledger aggregation tooling in span's repo (contributor-side; §Feedback & modes B).
-- Optional shipping of the corpus inside the skill for users who want example data.
+- Optional shipping of example data inside the skill — would require a fresh CEO decision, since the raw corpus is development-local and kept off GitHub (directive 2026-06-03); any shipped examples would be sanitized derivations, not the raw corpus.
 
 ### Phase 2 (defer until concretely needed)
 
@@ -356,7 +356,7 @@ All prior open questions are resolved (see "Decisions reached" at top + CEO dire
 - Post-dogfood archival: `~/.claude/handoff-prompts/` and `~/.claude/handoff-research-prompt-library.md` (v1.x-era prompt tooling) archive into **local** research data after the Phase 1 dogfood — old agent-handoff research is development-local, not pushed to GitHub (CEO directive 2026-06-03).
 - MCP exposure, corpus-shipping-with-skill: deferred (Phase 2 / 1.5).
 
-**Open discussion (not decided):** the human-involvement trajectory. The goal is to replace user involvement — a no/low-intervention state. During development the CEO is *more* involved by design: every intervention is research data toward structural defenses that make the next intervention unnecessary. (Evidence to date: CEO interventions caught what both audit seams missed — `/tmp` policy, unstated conventions, scope drift. The open question is which interventions convert to structure and which remain inherently human.)
+**Open discussion (not decided):** the human-involvement trajectory. The goal is to replace the need for user intervention — a no/low-intervention state (the user still directs and fires the commands; "the pair is the user" stands). During development the CEO is *more* involved by design: every intervention is research data toward structural defenses that make the next intervention unnecessary. (Evidence to date: CEO interventions caught what both audit seams missed — `/tmp` policy, unstated conventions, scope drift. The open question is which interventions convert to structure and which remain inherently human.)
 
 **Still needed before implementation:** decide whether to dogfood Phase 1 on this project or a fresh one (cleaner data — implementation-time, not blocking); then the implementation itself (currently zero lines; the plan is the artifact).
 
