@@ -17,35 +17,48 @@ behind it is the system's primary failure mode.
 ## Step 0: Mode gate + state file
 
 ```bash
-SPAN_HOME=~/.claude/skills/span
+SPAN_HOME="$HOME/.claude/skills/span"
 _MODE=$([ "${SPAN_DEV_FEEDBACK:-0}" = "1" ] && echo dev || echo user)
 echo "SPAN_MODE: $_MODE"
 _TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-_SLUG=$(echo "$_TOP" | tr '/' '-')
 mkdir -p "$SPAN_HOME/state"
-printf '{"started":"%s","cwd":"%s","steps_complete":[],"blocked_count":0}\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_TOP" > "$SPAN_HOME/state/$_SLUG.json"
-echo "STATE: $SPAN_HOME/state/$_SLUG.json"
+python3 - "$SPAN_HOME/state" "$_TOP" <<'EOF'
+import datetime, json, os, sys
+state_dir, top = sys.argv[1], sys.argv[2]
+path = os.path.join(state_dir, top.replace("/", "-") + ".json")
+json.dump({"started": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "cwd": top, "steps_complete": [], "blocked_count": 0}, open(path, "w"))
+print("STATE:", path)
+EOF
 ```
+
+State files are keyed by the project's toplevel path (the hook resolves the same key
+from its own cwd). Known limitation: two concurrent sessions in the *same* worktree
+share one gate; sibling worktrees do not.
 
 - **User mode (default):** debrief + ledger go to chat only. No feedback files anywhere.
   The only out-of-project writes are the audit artifacts in `~/.claude/audits/`.
 - **Dev mode (`SPAN_DEV_FEEDBACK=1`):** same defenses, plus debrief + ledger written to
-  `${SPAN_DEV_FEEDBACK_DIR:-~/Developer/tooling/span/dev-feedback}/` (span's repo,
+  `${SPAN_DEV_FEEDBACK_DIR:-$HOME/Developer/tooling/span/dev-feedback}/` (span's repo,
   never the user's project).
 
 The state file arms the Stop gate: the session cannot end until steps 3–5 are marked
 complete (override: user sets `EXIT_WITHOUT_HANDOFF=1`; you cannot set it).
 
-After completing each step below, update the state file:
+After completing each step below, update the state file — set `STEP` to the number of
+the step you just finished (do not run this with a placeholder):
 
 ```bash
-python3 - "$SPAN_HOME/state/$_SLUG.json" <N> <<'EOF'
-import json, sys
-p, n = sys.argv[1], int(sys.argv[2])
-d = json.load(open(p))
+STEP=1   # <- the step you just completed
+python3 - "$SPAN_HOME/state" "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" "$STEP" <<'EOF'
+import json, os, sys
+state_dir, top, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+path = os.path.join(state_dir, top.replace("/", "-") + ".json")
+d = json.load(open(path))
 d["steps_complete"] = sorted(set(d["steps_complete"]) | {n})
-json.dump(d, open(p, "w"))
+tmp = path + ".tmp"
+json.dump(d, open(tmp, "w")); os.replace(tmp, path)
+print("steps_complete:", d["steps_complete"])
 EOF
 ```
 
@@ -68,10 +81,16 @@ EOF
    self-stale check (active / processing-pending / indexed — never "exists → stale");
    and a **suggested skills** sub-section in the body (2–5 skills the receiver should
    consider, based on session state).
+   - **Body location (canonical default):** the project's memory directory —
+     `~/.claude/projects/<project-slug>/memory/span-handoff-YYYY-MM-DD.md` — with the
+     pointer as a line in that project's `MEMORY.md` index naming the absolute path.
+     The pointer is the push (always-loaded); the body is the pull. If the project has
+     an established handoff location, route there instead — but the MEMORY.md pointer
+     to the absolute path is non-negotiable: it is how the receiver finds the body.
 6. The body opens with a **READ FIRST block**: 5–10 numbered blocking preconditions —
-   mode, what NOT to do, any load-bearing instruction, and the load-bearing content of
-   your sender debrief (the receiver will not have the debrief as a file; the body
-   carries it).
+   mode, what NOT to do, and every load-bearing instruction. (You will fold the
+   load-bearing items from your sender debrief into this block in step 4 — the
+   receiver gets the body, not the debrief.)
 7. Include a **DECIDED / UNDECIDED split** with rationale, a **what-NOT-to-do** section
    (negative knowledge is half the value), and a **verification-command battery**
    (3–8 shell commands: `git log -1`, `git worktree list`, computed counts like
@@ -100,13 +119,16 @@ writer/auditor separation.
 
 1. **Refresh the authority** the reviewers will read: `git fetch --prune` for git work;
    the equivalent elsewhere. (Stale local remote-tracking refs read as live branches.)
-2. **Seam A — cross-model (codex):**
+2. **Seam A — cross-model (codex).** Build the real values first — never run this
+   with placeholders:
    ```bash
+   _SCOPE="<one-word-scope>"                 # e.g. handoff, routing — set it
+   _ARTIFACTS="<verified absolute paths>"    # paths you confirmed exist this session
    mkdir -p ~/.claude/audits
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
-     "IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, and claims without evidence. Artifacts: <verified absolute paths>" \
-     > ~/.claude/audits/$(date +%Y-%m-%d)-codex-<scope>.md 2>&1
+     "IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, and claims without evidence. Artifacts: $_ARTIFACTS" \
+     > ~/.claude/audits/$(date +%Y-%m-%d)-codex-$_SCOPE.md 2>&1
    ```
    The timeout and the boundary preamble are load-bearing — codex can stall, and it
    will wander into skill files without the fence.
@@ -134,12 +156,17 @@ audit yield; a surprise; a near-miss; what the receiver can't see.
 **Action ledger** (format: `~/.claude/skills/span/handoff-action-ledger-template.md`):
 per claim in your debrief and handoff body, map it to a specific tool call this
 session, OR label it inherited / harness-projected / not-checked. Reconstructed from
-session memory — honest, not mechanical. Fabricated rows are caught by the codex pass
-(step 3 reviews the ledger) — but the point is that filling it honestly is easier than
-faking it.
+session memory — honest, not mechanical. The ledger is not tamper-proof: its checks
+are the receiver's categorial probe against it next session and contributor-side
+aggregation (always-empty sections across runs are a signal). The point is that
+filling it honestly is easier than faking it.
 
-*Output: debrief + ledger in chat (and dev-feedback file in dev mode).
-Mark step 4 complete.*
+Then **fold back into the body**: route the debrief's load-bearing items (what NOT to
+do, surprises, near-misses the receiver must know) into the handoff body's READ FIRST
+block now. The receiver gets the body, not the debrief.
+
+*Output: debrief + ledger in chat (and dev-feedback file in dev mode); body's READ
+FIRST updated. Mark step 4 complete.*
 
 ## Step 5: Finalize
 

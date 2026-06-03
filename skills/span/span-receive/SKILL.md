@@ -25,8 +25,14 @@ evidence under it and a freshness source — or an explicit "inherited, not re-c
    If the cwd is an empty or stale worktree (`main` while the work lives on a feature
    branch), say so and stop — do not let a sub-agent explore from a wrong root; it will
    confabulate a confident wrong story rather than report "not found."
-2. Run the handoff body's verification-command battery, every command, this session.
-3. Open the handoff body and the canonical authority its READ FIRST names. For each:
+2. **Find the handoff body via its pointer.** The sender left a pointer line in this
+   project's `MEMORY.md` index (harness-projected — you have it without a Read) naming
+   the body's absolute path. If no pointer exists, check
+   `~/.claude/projects/<project-slug>/memory/` for `span-handoff-*.md` (newest first).
+   If neither exists, **fail loudly**: tell the user no span handoff was found for
+   this project and stop — do not improvise an orientation from memory alone.
+3. Run the handoff body's verification-command battery, every command, this session.
+4. Open the handoff body and the canonical authority its READ FIRST names. For each:
    **path + a quoted line + freshness** (when was it written, by whom). Open the
    canonical doc once **regardless of whether the battery matched** — a clean match
    confirms file/repo topology only; it says nothing about doc, claim, or code
@@ -83,7 +89,7 @@ action ledger (format: `~/.claude/skills/span/handoff-action-ledger-template.md`
 ## Step 5: Receiver debrief + action ledger
 
 In chat (always); in dev mode (`SPAN_DEV_FEEDBACK=1`), also to
-`${SPAN_DEV_FEEDBACK_DIR:-~/Developer/tooling/span/dev-feedback}/YYYY-MM-DD-<source>-receiver-feedback.md`.
+`${SPAN_DEV_FEEDBACK_DIR:-$HOME/Developer/tooling/span/dev-feedback}/YYYY-MM-DD-<source>-receiver-feedback.md`.
 
 Cover: which stores carried what; redundancies; staleness found; gaps; the three-layer
 split in practice; inherited "verified" claims you relayed (or refused to); topology

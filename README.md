@@ -18,19 +18,41 @@ skills/span/
 
 ## Install
 
-Standard skill install — group dir plus per-skill links (mirrors the gstack layout):
+Standard skill install — group dir plus per-skill links (mirrors the gstack layout).
+Run from this repo's root:
 
 ```bash
-ln -s "$(pwd)/skills/span" ~/.claude/skills/span
 mkdir -p ~/.claude/skills/span-start ~/.claude/skills/span-receive
+ln -s "$(pwd)/skills/span" ~/.claude/skills/span
 ln -s ~/.claude/skills/span/span-start/SKILL.md ~/.claude/skills/span-start/SKILL.md
 ln -s ~/.claude/skills/span/span-receive/SKILL.md ~/.claude/skills/span-receive/SKILL.md
 ```
 
-Register the Stop gate in `~/.claude/settings.json` under `hooks.Stop`:
+Register the Stop gate in `~/.claude/settings.json` — merge this into the top-level
+`"hooks"` object (create it if absent):
 
 ```json
-{ "hooks": [{ "type": "command", "command": "/Users/<you>/.claude/skills/span/hooks/span-stop-gate.sh" }] }
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/<you>/.claude/skills/span/hooks/span-stop-gate.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Verify both halves:
+
+```bash
+ls -l ~/.claude/skills/span/span-start/SKILL.md   # resolves through the symlink
+python3 -c "import json,os; h=json.load(open(os.path.expanduser('~/.claude/settings.json')))['hooks']; print('Stop gate registered:', any('span-stop-gate' in str(e) for e in h.get('Stop', [])))"
 ```
 
 No CLI, no PATH changes, no accumulating folders in your projects.

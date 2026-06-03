@@ -7,8 +7,9 @@ Used by `/span-start` step 4 (sender) and `/span-receive` step 4 (receiver).
 **What it accomplishes:** a stronger forcing function than auditing your own mental
 model — checking the report against a ledger of tool calls surfaces inheritances the
 in-prompt "did I verify that?" pass misses. **What it does not:** prevent fabricated
-rows. The cross-model audit reviews the ledger; always-empty sections across runs are
-themselves a signal.
+rows. Its checks are downstream: the receiver's categorial probe tests the sender's
+claims next session, and contributor-side aggregation catches always-empty sections
+across runs.
 
 ```markdown
 ## Action ledger — <command> — <date> — <source>

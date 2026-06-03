@@ -48,7 +48,8 @@ facts in the same session.
    *Typically lives:* global CLAUDE.md (cross-project) or project CLAUDE.md (scoped).
 8. **User directives / preferences / working style.** How the user wants to be worked
    with; explicit asks; corrections given. *Typically lives:* global CLAUDE.md +
-   project memory feedback notes.
+   project memory entries (the user's own memory system — NOT span feedback files;
+   span writes no feedback files in user mode).
 9. **Plans — near-term + future.** The immediate next task (resumable cold), the
    roadmap, deferred items and where they're filed. *Typically lives:* handoff body
    (near-term) + issues (roadmap).
@@ -57,8 +58,8 @@ facts in the same session.
 11. **Where everything lives — the index/map.** Pointers to the canonical docs +
     memory so the record is navigable. *Typically lives:* handoff body + memory index.
 12. **Corrections / mistakes + lessons.** Errors made this session and the corrective
-    learning — honestly. *Typically lives:* project memory feedback notes; global
-    CLAUDE.md for cross-project lessons.
+    learning — honestly. *Typically lives:* project memory entries (the user's own
+    memory system); global CLAUDE.md for cross-project lessons.
 13. **Terminology / definitions.** Words with special local meaning. *Typically
     lives:* project CLAUDE.md or project memory.
 14. **Verification status — tested vs assumed.** Confirmed working (live-verified) vs

@@ -13,8 +13,11 @@
 #
 # Escape hatches (defense against a permanently-blocked session):
 #   - EXIT_WITHOUT_HANDOFF=1 in the environment (user-set only) -> allow
-#   - state file older than 48h -> stale, removed, allow
-#   - blocked 3 times already (circuit breaker) -> allow with a warning
+#   - state file older than 48h -> abandoned handoff (crashed/dead session),
+#     removed, allow. An ACTIVE blocked session can never trip this: every
+#     block updates the file's mtime. This is not an agent-reachable override.
+# There is deliberately NO retry-N-times bypass: per the design contract the
+# gate blocks until steps 3-5 complete, and only the user overrides.
 
 set -u
 
@@ -94,33 +97,31 @@ if required <= done:
         pass
     sys.exit(0)
 
-# Circuit breaker: after 3 blocks, allow (warn) rather than loop forever.
 blocked = int(state.get("blocked_count", 0))
-if blocked >= 3:
-    print(
-        f"span-stop-gate: allowing exit after {blocked} blocks "
-        f"(handoff incomplete: steps {sorted(required - done)} missing). "
-        f"State left at {state_path}.",
-        file=sys.stderr,
-    )
-    sys.exit(0)
-
 state["blocked_count"] = blocked + 1
+# Atomic write: never leave a half-written state file for a concurrent hook.
 try:
-    with open(state_path, "w") as f:
+    tmp = state_path + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(state, f)
+    os.replace(tmp, state_path)
 except OSError:
     pass
 
 missing = sorted(required - done)
+escalation = (
+    " You have been blocked repeatedly: STOP retrying — either complete the "
+    "steps now, or tell the user the handoff cannot be completed and ask them "
+    "to set EXIT_WITHOUT_HANDOFF=1 (only the user may override)."
+    if blocked >= 2 else ""
+)
 print(json.dumps({
     "decision": "block",
     "reason": (
         f"span handoff in progress (started {state.get('started', 'unknown')}, "
         f"project {top}): /span-start steps {missing} are incomplete. Finish the "
         f"dual-seam audit, debrief+ledger, and finalize (steps 3-5), marking each "
-        f"complete in the state file — or the user can set EXIT_WITHOUT_HANDOFF=1 "
-        f"to override (block {blocked + 1}/3)."
+        f"complete in the state file.{escalation}"
     ),
 }))
 sys.exit(0)
