@@ -330,7 +330,7 @@ Two skills + shipped reference data + the Stop hook, grouped under `~/.claude/sk
 
 **Uninstall:** the v1.x `/handoff` skill (its build lessons are preserved as corpus #2).
 
-**Does NOT install:** no feedback files anywhere; no accumulating folders in the user's project; no CLI binary; no PATH config; no new install mechanism beyond standard skill install. (Corpus shipping inside the skill is deferred — the taxonomy is the load-bearing distillation; the 9 raw points stay research data in span's repo.)
+**Does NOT install:** no feedback files anywhere; no accumulating folders in the user's project; no CLI binary; no PATH config; no new install mechanism beyond standard skill install. (Corpus shipping inside the skill is deferred — the taxonomy is the load-bearing distillation; the 9 raw points stay **local** research data, kept off GitHub per CEO directive 2026-06-03.)
 
 **Success criterion:** run the dogfood on span itself once Phase 1 ships; apply a codex pass with the "walk me through what you actually did vs. might have skipped — defended / inherited / unverified" framing. **Codex's catch count is the measurement**, not the agent's self-report. Fewer inheritances caught than the #8/#9 round → the in-prompt forcing function moved the needle; same or more → strengthen the dual seam (check whether Seam B gives distinct signal from Seam A).
 
@@ -353,8 +353,10 @@ All prior open questions are resolved (see "Decisions reached" at top + CEO dire
 - Skill layout grouped under `~/.claude/skills/span/<sub-skill>/` (mirrors gstack).
 - `/tmp` graduation to global CLAUDE.md: yes.
 - v1.x repo: archive on GitHub; local clone untouched (separate from skill uninstall).
-- Post-dogfood archival: `~/.claude/handoff-prompts/` and `~/.claude/handoff-research-prompt-library.md` (v1.x-era prompt tooling) archive into span's repo research data after the Phase 1 dogfood.
+- Post-dogfood archival: `~/.claude/handoff-prompts/` and `~/.claude/handoff-research-prompt-library.md` (v1.x-era prompt tooling) archive into **local** research data after the Phase 1 dogfood — old agent-handoff research is development-local, not pushed to GitHub (CEO directive 2026-06-03).
 - MCP exposure, corpus-shipping-with-skill: deferred (Phase 2 / 1.5).
+
+**Open discussion (not decided):** the human-involvement trajectory. The goal is to replace user involvement — a no/low-intervention state. During development the CEO is *more* involved by design: every intervention is research data toward structural defenses that make the next intervention unnecessary. (Evidence to date: CEO interventions caught what both audit seams missed — `/tmp` policy, unstated conventions, scope drift. The open question is which interventions convert to structure and which remain inherently human.)
 
 **Still needed before implementation:** decide whether to dogfood Phase 1 on this project or a fresh one (cleaner data — implementation-time, not blocking); then the implementation itself (currently zero lines; the plan is the artifact).
 
