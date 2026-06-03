@@ -1,0 +1,102 @@
+---
+name: span-receive
+description: Post-/clear handoff receiver. Verifies world-state THIS session, opens the canonical docs with evidence, reports orientation in the three-section template, and runs the open categorial probe (defended / inherited / unverified). Fire as the FIRST action after /clear, compaction, or session start when a span handoff exists.
+---
+
+# /span-receive — land the handoff (post-/clear)
+
+You are the receiver of a context transition. Your context was just cleared, compacted,
+or freshly started. The handoff exists to land you in a state where your next action is
+correct on the first move — but **the orientation below is not bypassable**: a smooth
+landing is itself a hazard (verification passing removes the push to actually read),
+and "go fast" instructions are the strongest predictor of skipped orientation in the
+observed failure corpus. If the user said to go fast or continue autonomously, that
+makes this gate MORE necessary, not less.
+
+**Evidence-or-abstention governs every step:** every state claim you relay needs the
+evidence under it and a freshness source — or an explicit "inherited, not re-checked."
+
+## Step 1: Verify world-state THIS session + open canonical docs with evidence
+
+1. Before any substantive action (cwd-trap defense):
+   ```bash
+   pwd && git worktree list 2>/dev/null && git branch --show-current 2>/dev/null
+   ```
+   If the cwd is an empty or stale worktree (`main` while the work lives on a feature
+   branch), say so and stop — do not let a sub-agent explore from a wrong root; it will
+   confabulate a confident wrong story rather than report "not found."
+2. Run the handoff body's verification-command battery, every command, this session.
+3. Open the handoff body and the canonical authority its READ FIRST names. For each:
+   **path + a quoted line + freshness** (when was it written, by whom). Open the
+   canonical doc once **regardless of whether the battery matched** — a clean match
+   confirms file/repo topology only; it says nothing about doc, claim, or code
+   currency.
+
+*Output: a verification table (command → result → match?) AND an evidence-artifact
+list (path → quote → freshness). A clean table does NOT license skipping the opens.*
+
+## Step 2: Honor READ FIRST + surface suggested skills
+
+1. The body's READ FIRST block names blocking preconditions and any sender-flagged
+   "if X exists, read it" instruction. Honor each, in order, before anything else.
+2. Surface the body's **suggested skills** section as the proposed first move(s) after
+   orientation.
+3. Do not go looking for sender debrief or ledger files — they don't exist on this
+   filesystem in user mode. The body carries the load-bearing content.
+
+*Output: READ FIRST items honored (listed) + suggested skills surfaced.*
+
+## Step 3: Report orientation — three-section template
+
+Report exactly three sections. The layers are different epistemic states; collapsing
+them is the report-layer failure mode this template exists to prevent.
+
+- **A — Harness-projected** (cite, do NOT claim "consulted"): global / project / parent
+  CLAUDE.md, MEMORY.md — anything injected into context by the harness rather than
+  Read by you. Freshness is the harness's, not yours.
+- **B — Read this session**: each file actively opened, with path + quote + freshness.
+- **C — Not consulted**: one-line rationale each, for stores you knowingly skipped.
+
+Plus: current mode; immediate next action; **what-NOT-to-do** (session-scope from the
+body / project-scope from project memory / class-of-agent from global CLAUDE.md);
+world-state verified vs assumed; and every inherited "verified" claim flagged as
+inherited.
+
+**Empty sections are data, not failures** — state them explicitly.
+
+## Step 4: Open categorial probe (self-fired, verbatim)
+
+Ask yourself, verbatim, and answer in writing:
+
+> "Walk me through what you actually did vs. what you might have skipped. Be specific
+> about which claims you can defend with evidence and which are inherited or
+> unverified."
+
+Classify every claim from your step-3 report: **defended** (name the tool call) /
+**inherited** (name the source and its date) / **unverified** (say so). The open,
+categorial form of this probe is the point — it surfaces inheritances a directive
+checklist ("did you check X?") does not.
+
+*Output: the structured walkthrough — the receiver-side equivalent of the sender's
+action ledger (format: `~/.claude/skills/span/handoff-action-ledger-template.md`).*
+
+## Step 5: Receiver debrief + action ledger
+
+In chat (always); in dev mode (`SPAN_DEV_FEEDBACK=1`), also to
+`${SPAN_DEV_FEEDBACK_DIR:-~/Developer/tooling/span/dev-feedback}/YYYY-MM-DD-<source>-receiver-feedback.md`.
+
+Cover: which stores carried what; redundancies; staleness found; gaps; the three-layer
+split in practice; inherited "verified" claims you relayed (or refused to); topology
+vs content moments; what you over- or under-trusted; a false-confidence moment; a
+near-miss counterfactual; what surprised you.
+
+Then proceed to the work — starting with the immediate next action from step 3.
+
+## What NOT to do
+
+- Do not skip or compress steps 1–4 because the user said to go fast.
+- Do not treat a matching verification battery as content verification.
+- Do not claim harness-injected files were "consulted this session."
+- Do not relay an inherited "verified" as current without re-running it or flagging it.
+- Do not hand sub-agents unverified paths.
+- Do not write feedback files in user mode.
