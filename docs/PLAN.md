@@ -77,7 +77,7 @@ Each principle is one line + its corpus anchor; problem-concepts are detailed on
 10. **Negative knowledge is half the value.** "What NOT to do" prevents the immediate wrong moves a receiver is primed to make. (#3, #5, #9)
 11. **The user is a pair, not a single role** — human directs, agent executes, both need state, either can recover. (#2 lesson 2)
 12. **Silent failures are the most expensive bug class** — fail loudly or visibly recover (→ failure mode: *silent failure on receive*).
-13. **Three layers, not two:** harness-projected / Read-this-session / deliberate-read (→ failure mode: *harness-projected conflation*).
+13. **Three layers, not two:** harness-projected (injected by the harness each session — global/project CLAUDE.md, MEMORY.md — present without any Read), Read-this-session (actively opened now), deliberate-read (bodies pulled on purpose via pointers) (→ failure mode: *harness-projected conflation*).
 14. **Probe shape matters as much as probe existence** — an open-ended categorial probe ("defended / inherited / unverified") surfaces finer inheritances than a directive one ("did you check X?"). (#9)
 15. **The feedback loop closes at release cadence, not per-user runtime** (see §Feedback & modes).
 
@@ -141,7 +141,7 @@ Each worked reliably across the corpus. "Preserve" = ships in span's Phase 1 com
 4. **DECIDED / UNDECIDED split** with rationale. #4b (forced re-pressure-testing of "decided" items). **Preserve.**
 5. **Verification-command battery** (3–8 shell commands: `git log -1`, `git worktree list`, `ls … \| wc -l`). #4b, #9. **Preserve as a topology check — it does NOT verify content** (philosophy 3).
 6. **Cross-model (codex) adversarial review.** Catches counts / framing / audience errors the same-model self-audit can't. #4b (10 findings beyond 4 passes), #6, #8. **Preserve as MANDATORY** (cmd-1 step 3).
-7. **15-category fact-type inventory** (`~/.claude/pre-handoff-record-checklist.md`). The **inventory** (what to consider), not the **destination** (routing is per-fact). #4b. **Preserve as inventory, not destination.**
+7. **15-category fact-type inventory** (`~/.claude/pre-handoff-record-checklist.md`). The **inventory** (what to consider), not the **destination** (routing is per-fact). #4b. **Preserve as inventory, not destination** — ships with span as `handoff-fact-inventory.md` (Phase 1) so the walk doesn't depend on contributor-workstation files.
 8. **Feedback-file naming `YYYY-MM-DD-<source>-<prerogative>.md`** — followable without instruction. #9. **Preserve the pattern; location is span's repo, dev-mode only** (see §Feedback & modes); user mode writes none.
 9. **"Refresh the authority" before cross-model review** (`git fetch --prune` for git work; the equivalent elsewhere). #6. **Preserve as the primitive, not the specific command.**
 10. **Three-state pointer self-stale check** (active / processing-pending / indexed). Codex P2.3 (#8) caught that "exists → stale" deletes the pointer prematurely. **Preserve in three-state form.**
@@ -169,16 +169,16 @@ Not present in v1.x or any surveyed tool. Inherited claims labeled.
 [/span-start] → [/clear] → [/span-receive]
 ```
 
-**That is the whole system.** Inbox-to-corpus promotion and cross-handoff analysis are not separate commands — promotion is contributor work (see §Feedback & modes); cross-handoff aggregation is deferred (Phase 1.5).
+**That is the whole system.** Span itself ships 2 commands; `/clear` is an existing Claude Code primitive, not a span deliverable — the "Command 1/2/3" headings below follow the CEO's three-step framing. Inbox-to-corpus promotion and cross-handoff analysis are not separate commands — promotion is contributor work (see §Feedback & modes); cross-handoff aggregation is deferred (Phase 1.5).
 
 ### Command 1: `/span-start` (pre-clear, 5 steps)
 
 Each step's task description specifies its evidence-or-abstention requirement.
 
 1. **Read shipped reference data; inventory + route facts; write durable stores.**
-   - Read the shipped failure-mode taxonomy at `~/.claude/skills/span/handoff-failure-modes.md` (informs routing, esp. fall-through-prone types).
+   - Read the shipped reference data: the failure-mode taxonomy at `~/.claude/skills/span/handoff-failure-modes.md` (informs routing, esp. fall-through-prone types) and the fact-type inventory at `~/.claude/skills/span/handoff-fact-inventory.md`.
    - **Do NOT read prior local feedback files** (contributor-only artifacts in span's repo; reading at runtime pulls history into the context `/clear` is freeing — see §Feedback & modes).
-   - Walk the 15-category fact-type inventory for this session's material facts.
+   - Walk the shipped 15-category fact-type inventory for this session's material facts.
    - Route each fact: store + layer + why. Add fields where needed (canonical-override + trigger for stale-not-fixed; severity for high-stakes).
    - Apply: memory / CLAUDE.md / GH issue updates; handoff body (smallest output); pointer memory with the three-state self-stale check; a **"suggested skills"** sub-section (2–5 skills).
    - *Output: routing table with an evidence column per row.*
@@ -201,7 +201,7 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - One-line CEO ping: "Any unstated conventions to flag — paths to avoid, naming, etc.?" Route surfaced ones to global CLAUDE.md before exiting.
    - *Output: confirmation all artifacts persisted; ready for `/clear`.*
 
-**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks closure until steps 3–5 are complete. Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; agent cannot).
+**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks closure until steps 3–5 are complete. Mechanism: `/span-start` step 1 writes a state file (`~/.claude/skills/span/state/<session>.json`) marking the handoff in progress; each completed step updates it; the hook script (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json` — both Phase 1 artifacts) blocks exit while steps 3–5 are incomplete. Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; agent cannot).
 
 **Trigger: CEO-fired only.** No threshold auto-fire (CEO opted out — wants to defer mid-delicate-process). The Stop hook only blocks an exit with unfinished handoff work; it does not interrupt mid-session.
 
@@ -213,12 +213,12 @@ Existing Claude Code primitive. Structural break. No design changes.
 
 1. **Run the verification battery THIS session AND open canonical docs with evidence.**
    - Run the body's verification commands + `pwd` + `git worktree list`.
-   - Open the handoff body, the pivot memory / corpus authority. Each: path + quote + freshness.
+   - Open the handoff body and the canonical authority its READ FIRST names (for span's own dev sessions: the pivot memory `project_v2_research_pivot.md`). Each: path + quote + freshness.
    - *Output: verification table (command + result + match) AND evidence-artifact list (path + quote + freshness).*
 2. **Read the body's READ FIRST + suggested-skills sections; act on them.**
    - READ FIRST names blocking preconditions and any sender-flagged "if X exists, read it" instruction.
    - Surface the suggested skills as the proposed first move(s) after orientation.
-   - **No reading of sender debrief / ledger files** — they don't exist on the user's filesystem in user mode (chat or span's repo). The body carries the load-bearing post-`/clear` instructions.
+   - **No reading of sender debrief / ledger files** — they don't exist on the user's filesystem in user mode (chat or span's repo). The body carries the load-bearing post-`/clear` instructions. This is how #8's codex P1 ("receiver must read sender debrief") is satisfied post-redesign: with debriefs chat-only in user mode, cmd-1 step 1 routes the debrief's load-bearing content into the body's READ FIRST instead of a separate file the receiver must find.
    - *Output: READ FIRST items honored + suggested skills surfaced.*
 3. **Report orientation using the three-section template.**
    - **A — Harness-projected** (cite, do not claim consulted): global/project/parent CLAUDE.md; freshness is the harness's.
@@ -279,7 +279,7 @@ The single source for span's feedback loop and its two run modes. Span improves 
 
 **Two modes** (environment variable):
 
-- **User mode (default — `SPAN_DEV_FEEDBACK` unset/`0`):** all operational defenses active (dual-seam audit, action-ledger walkthrough, three-section template, categorial probe, Stop hook). Debrief + ledger go to **chat only**; no files on the user's filesystem. Step 1 reads only shipped reference data. The user's project receives only the routing the user asked for (memory / CLAUDE.md / body / pointer memory).
+- **User mode (default — `SPAN_DEV_FEEDBACK` unset/`0`):** all operational defenses active (dual-seam audit, action-ledger walkthrough, three-section template, categorial probe, Stop hook). Debrief + ledger go to **chat only**; no feedback files on the user's filesystem. (The dual-seam audit artifacts in `~/.claude/audits/` are the one out-of-project write in user mode — operational evidence, not feedback accumulation; explicitly exempt from the residence promise.) Step 1 reads only shipped reference data. The user's project receives only the routing the user asked for (memory / CLAUDE.md / body / pointer memory).
 - **Dev mode (`SPAN_DEV_FEEDBACK=1`):** same defenses, plus debrief + ledger written to `~/Developer/tooling/span/dev-feedback/YYYY-MM-DD-<source>-{sender,receiver}-feedback.md` **in span's repo, never the user's project**. Used by contributors dogfooding span.
 
 **How the loop closes (contributor side, release cadence):**
@@ -310,19 +310,22 @@ The single source for span's feedback loop and its two run modes. Span improves 
 
 ### Phase 0 — codex integration (decided this session, in plan mode)
 
-**Decision: span's cmd-1 step 3 invokes `codex exec -s read-only --skip-git-repo-check -c model_reasoning_effort=high` directly via Bash, output redirected to `~/.claude/audits/<date>-codex-<scope>.md`. No wrapper.** The audit seam needs exactly four things — read-only review of a specific artifact set, stdout→file capture, reasoning-effort control, predictable invocation — which one Bash call provides; the gstack `/codex` skill and OpenAI's `codex-plugin-cc` each layer features the seam doesn't need (telemetry / plan-mode logic; session-resume / sub-agent delegation). gstack `/codex` stays installed for other workflows; the OpenAI plugin is user-optional and doesn't collide (bare `/codex` vs namespaced `/codex:`). **No install changes required** — the codex CLI is already present (the gstack auth-probe runs). The Phase 1 dogfood exercises this path; Phase 1.5 revisits with real data if it doesn't hold.
+**Decision: span's cmd-1 step 3 invokes `codex exec -s read-only --skip-git-repo-check -c model_reasoning_effort=high` directly via Bash, output redirected to `~/.claude/audits/<date>-codex-<scope>.md`. No wrapper.** The audit seam needs exactly four things — read-only review of a specific artifact set, stdout→file capture, reasoning-effort control, predictable invocation — which one Bash call provides; the gstack `/codex` skill and OpenAI's `codex-plugin-cc` each layer features the seam doesn't need (telemetry / plan-mode logic; session-resume / sub-agent delegation). Two operational caveats survive from the wrapper comparison: the Bash invocation gets a timeout (codex can stall), and the prompt is prefixed with a filesystem-boundary instruction keeping codex out of `~/.claude/` skill files. gstack `/codex` stays installed for other workflows; the OpenAI plugin is user-optional and doesn't collide (bare `/codex` vs namespaced `/codex:`). **No install changes required** — the codex CLI is already present (the gstack auth-probe runs). The Phase 1 dogfood exercises this path; Phase 1.5 revisits with real data if it doesn't hold.
 
 ### Phase 1 MVP (the simplest single thing)
 
-Two skills + shipped reference data, grouped under `~/.claude/skills/span/`. **Create:**
+Two skills + shipped reference data + the Stop hook, grouped under `~/.claude/skills/span/`. **Create:**
 
 1. `~/.claude/skills/span/span-start/SKILL.md` — 5-step list; Seam A `codex exec` direct; Seam B fresh-context sub-agent; Stop hook; mode gate.
 2. `~/.claude/skills/span/span-receive/SKILL.md` — 5-step list; three-section template; categorial probe; mode gate.
 3. `~/.claude/skills/span/handoff-failure-modes.md` — the taxonomy from this plan (shipped reference, PR-updated).
 4. `~/.claude/skills/span/handoff-action-ledger-template.md` — the ledger format from this plan.
+5. `~/.claude/skills/span/handoff-fact-inventory.md` — the 15-category fact-type inventory (content adapted from `~/.claude/pre-handoff-record-checklist.md` with workstation-specific references — e.g. the prompt-library path — stripped; shipped reference, PR-updated).
+6. `~/.claude/skills/span/hooks/span-stop-gate.sh` — the Stop hook script (closure gate; see cmd-1 Stop enforcement).
 
 **Modify:**
 - `~/.claude/CLAUDE.md` — graduate the `/tmp` rule (important files never live in `/tmp`).
+- `~/.claude/settings.json` — register the Stop hook (Stop event → `span-stop-gate.sh`).
 - Pivot memory `project_v2_research_pivot.md` — note span v1 in use; corpus state after the dogfood.
 
 **Uninstall:** the v1.x `/handoff` skill (its build lessons are preserved as corpus #2).
@@ -350,6 +353,7 @@ All prior open questions are resolved (see "Decisions reached" at top + CEO dire
 - Skill layout grouped under `~/.claude/skills/span/<sub-skill>/` (mirrors gstack).
 - `/tmp` graduation to global CLAUDE.md: yes.
 - v1.x repo: archive on GitHub; local clone untouched (separate from skill uninstall).
+- Post-dogfood archival: `~/.claude/handoff-prompts/` and `~/.claude/handoff-research-prompt-library.md` (v1.x-era prompt tooling) archive into span's repo research data after the Phase 1 dogfood.
 - MCP exposure, corpus-shipping-with-skill: deferred (Phase 2 / 1.5).
 
 **Still needed before implementation:** decide whether to dogfood Phase 1 on this project or a fresh one (cleaner data — implementation-time, not blocking); then the implementation itself (currently zero lines; the plan is the artifact).
@@ -368,4 +372,4 @@ span's own discipline applied reflexively — and a calibration guide for how mu
 
 ## Summary
 
-**`span` v1 = 2 skills + 2 shipped reference files + a structural break** (`/span-start` → `/clear` → `/span-receive`), designed against a 9-data-point corpus of observed handoff failures. Its differentiators — a dual-seam writer/auditor audit (codex via direct `codex exec` + a fresh-context sub-agent, both mandatory), a self-reconstructed action ledger against marker-vs-work, and a release-cadence closed feedback loop — are absent from the 11+ tools surveyed. CEO-fired only; user mode writes nothing outside the user's project; dev mode (`SPAN_DEV_FEEDBACK=1`) writes feedback only into span's repo.
+**`span` v1 = 2 skills + 3 shipped reference files + a Stop hook + a structural break** (`/span-start` → `/clear` → `/span-receive`), designed against a 9-data-point corpus of observed handoff failures. Its differentiators — a dual-seam writer/auditor audit (codex via direct `codex exec` + a fresh-context sub-agent, both mandatory), a self-reconstructed action ledger against marker-vs-work, and a release-cadence closed feedback loop — were not found in the 11+ tools surveyed (doc-level survey; inherited claims labeled in §Landscape). CEO-fired only; user mode writes no feedback files anywhere — its only out-of-project writes are the dual-seam audit artifacts in `~/.claude/audits/`; dev mode (`SPAN_DEV_FEEDBACK=1`) writes feedback only into span's repo.
