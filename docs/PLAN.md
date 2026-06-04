@@ -201,7 +201,7 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - One-line CEO ping: "Any unstated conventions to flag — paths to avoid, naming, etc.?" Route surfaced ones to global CLAUDE.md before exiting.
    - *Output: confirmation all artifacts persisted; ready for `/clear`.*
 
-**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks closure until steps 3–5 are complete. Mechanism: `/span-start` step 1 writes a state file (`~/.claude/skills/span/state/<session>.json`) marking the handoff in progress; each completed step updates it; the hook script (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json` — both Phase 1 artifacts) blocks exit while steps 3–5 are incomplete. Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; agent cannot).
+**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks closure until steps 3–5 are complete. Mechanism: `/span-start` step 0 writes a state file (`~/.claude/skills/span/state/<project-slug>.json` — keyed by project toplevel, since the harness exposes session IDs to hooks but not to skill runtime; concurrent same-worktree sessions share a gate, a documented limitation) marking the handoff in progress; each completed step updates it; the hook script (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json` — both Phase 1 artifacts) blocks exit while steps 3–5 are incomplete. Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; agent cannot — there is no retry-N-times bypass). Abandoned state (≥48h old, i.e. a crashed/dead session) is cleaned automatically; an actively-blocked session refreshes its state file and can never trip this.
 
 **Trigger: CEO-fired only.** No threshold auto-fire (CEO opted out — wants to defer mid-delicate-process). The Stop hook only blocks an exit with unfinished handoff work; it does not interrupt mid-session.
 
@@ -265,7 +265,7 @@ A **self-reconstructed** structured record (not mechanical capture; honest frami
 | ~/.claude/audits/ | did not affect orientation | low |
 ```
 
-**What it accomplishes:** a stronger forcing function than mental-model self-audit. **What it does NOT:** prevent fabricated rows — the codex pass (cmd-1 step 3) reviews the ledger, and cross-handoff aggregation (Phase 1.5+) catches always-empty-section patterns.
+**What it accomplishes:** a stronger forcing function than mental-model self-audit. **What it does NOT:** prevent fabricated rows — the ledger is written in step 4, after the dual-seam audit, so its checks are downstream: the receiver's categorial probe tests the sender's claims next session, and cross-handoff aggregation (Phase 1.5+) catches always-empty-section patterns.
 
 **Grounding (stated precisely):** in #9 the in-prompt marker-vs-work pass self-caught ~30% of inheritances; the **CEO's open-ended probe** surfaced most of the remaining ~70%. The corpus's proposed next lever — span's forward bet — is to make the self-pass check the report *against the action ledger* rather than the writer's mental model; the ledger is that lever, not a measured result.
 
