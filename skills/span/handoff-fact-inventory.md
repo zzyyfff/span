@@ -1,0 +1,98 @@
+# Fact-type inventory — shipped reference
+
+The 15-category inventory of WHAT to consider recording before a context transition.
+`/span-start` step 1 walks every category for the session's material facts. This is
+the **inventory** (what to consider), not the **destination** (routing is a per-fact
+decision): the *typically lives* hint per category is an example to help you think,
+not default routing. The same category can route to different stores for different
+facts in the same session.
+
+## The sweep (procedure)
+
+1. **Enumerate** — walk every category below; list what this session produced in each.
+2. **Route each fact to a durable home.** For each fact decide both:
+   - **Which store?** Project memory, global CLAUDE.md, project CLAUDE.md, GH issues,
+     handoff body, or any project-specific store this project has.
+   - **Which layer?** Always-loaded (memory pointer, CLAUDE.md) for
+     must-know-before-acting facts; deliberate-read (file body, issue body) for
+     useful-when-relevant facts. A pointer in the always-loaded layer to a body in the
+     deliberate-read layer is the canonical pattern: pointer pushes, body pulls.
+   If a fact is only in chat/context, it does NOT survive — move it.
+3. **De-stale** — re-read the docs the next instance reads first and fix anything this
+   session contradicted (see `/span-start` step 2).
+4. **Map it** — leave a pointer index so the record is navigable.
+5. **Verify, don't assume** — confirm the state you're recording with commands, not
+   from memory.
+
+## The 15 categories
+
+1. **Current state — where things stand.** Done, in-flight, merged, deployed, open.
+   The "you are here." *Typically lives:* handoff body + a memory pointer if the state
+   matters cross-session.
+2. **Environment & infrastructure facts.** Worktrees (paths, branches, active, stale
+   refs), repos (names, visibility), hosting, accounts, secrets *locations* (never the
+   secrets). The can't-be-rederived facts. *Typically lives:* project CLAUDE.md or
+   project memory; verify with commands at handoff time.
+3. **Process / workflow mechanics & gotchas.** How work flows here + the traps: merge
+   method, hook false-positives, cwd quirks, build commands, "never do X."
+   *Typically lives:* project CLAUDE.md for routine flow; project memory for gotchas.
+4. **Decisions made — WITH rationale.** Settled choices and WHY, so they aren't
+   relitigated or accidentally reversed. Explicitly separate DECIDED from UNDECIDED.
+   *Typically lives:* project memory + handoff body for in-flight context.
+5. **Open / undecided questions.** What is deliberately NOT decided — so the next
+   instance asks instead of guessing. *Typically lives:* handoff body + issues.
+6. **Active risks / unresolved issues.** Live-but-broken, exposed, or dangerous, with
+   severity + status + planned fix. *Typically lives:* issues + a body pointer for the
+   urgent ones.
+7. **Philosophy / values / standards.** Principles that govern behavior across tasks.
+   *Typically lives:* global CLAUDE.md (cross-project) or project CLAUDE.md (scoped).
+8. **User directives / preferences / working style.** How the user wants to be worked
+   with; explicit asks; corrections given. *Typically lives:* global CLAUDE.md +
+   project memory entries (the user's own memory system — NOT span feedback files;
+   span writes no feedback files in user mode).
+9. **Plans — near-term + future.** The immediate next task (resumable cold), the
+   roadmap, deferred items and where they're filed. *Typically lives:* handoff body
+   (near-term) + issues (roadmap).
+10. **Pending actions / dependencies.** What's blocked on the user or an external
+    step; what you committed to do next. *Typically lives:* handoff body + issues.
+11. **Where everything lives — the index/map.** Pointers to the canonical docs +
+    memory so the record is navigable. *Typically lives:* handoff body + memory index.
+12. **Corrections / mistakes + lessons.** Errors made this session and the corrective
+    learning — honestly. *Typically lives:* project memory entries (the user's own
+    memory system); global CLAUDE.md for cross-project lessons.
+13. **Terminology / definitions.** Words with special local meaning. *Typically
+    lives:* project CLAUDE.md or project memory.
+14. **Verification status — tested vs assumed.** Confirmed working (live-verified) vs
+    merely believed. **Date every verification:** "verified @ <commit> on <date>." A
+    bare "verified" launders a prior-session check into a fresh-sounding claim. Relay
+    an inherited "verified" only marked as inherited. *Typically lives:* handoff body,
+    with dated provenance per claim.
+15. **Staleness flags.** Known-inaccurate artifacts + which source overrides them, so
+    a reader who opens a stale doc directly is warned. *Typically lives:* memory
+    pointer + a ⚠️ banner (with trigger field) on the stale doc itself.
+
+## Fields on routed facts (not new store categories)
+
+- **Canonical override + trigger.** When a fact says "X is stale until rewritten,"
+  carry which durable source overrides it AND a trigger for when the real fix must
+  land (date, condition, or tracked issue). Without a trigger, "deferred" is
+  abandonment.
+- **Severity / calibration.** When a fact carries stakes the bare decision doesn't
+  convey, add severity as a field — the store carries the decision; the field carries
+  how much care to bring.
+
+## Final self-check (before allowing the transition)
+
+- [ ] Every category considered; anything significant moved out of context into a file.
+- [ ] Each material fact has an explicit routing decision — store and layer chosen
+      deliberately, not defaulted into the handoff body.
+- [ ] Marker-vs-work pass run: every load-bearing claim has evidence attached, or is
+      downgraded to honest abstention.
+- [ ] First-read docs accurate and de-staled — including inherited banners.
+- [ ] No action-induced staleness from this session's own later actions.
+- [ ] State VERIFIED by command, and every "verified" carries time + source.
+- [ ] Open risks and pending user-dependencies explicitly flagged, not buried.
+- [ ] Deferred work carries a trigger.
+- [ ] A navigable index points to where each thing lives.
+- [ ] Authority refreshed before cross-model review (`git fetch --prune` or the
+      project's equivalent).
