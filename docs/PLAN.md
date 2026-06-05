@@ -11,7 +11,7 @@ These were settled this session (CEO direction + the adversarial review). Re-pro
 - **2 commands, not 5.** `/span-start` → `/clear` → `/span-receive`. *Rejected:* command inflation (`/handoff-process`, `/handoff-analyze`, Phase-2 commands crept the count to 5 across drafts).
 - **Action ledger is self-reconstructed, NOT mechanical.** *Rejected (review P1.1):* the "mechanical / cannot be faked" framing — the harness exposes no tool-call telemetry today.
 - **Dual-seam audit, both mandatory:** cross-model (codex) AND same-model fresh-context (sub-agent). *Rejected (review P1.2):* a "fresh-eyes" sentence inside one context — cosmetic, not a seam.
-- **Feedback closes at release cadence, not per-user runtime.** Contributors dogfood span, accumulate feedback in span's repo, PR improvements into the shipped skill. *Rejected:* `/span-start` reading local feedback files at runtime (would pull history into the very context `/clear` is freeing).
+- **Feedback closes at release cadence, not per-user runtime.** Contributors dogfood span, accumulate feedback LOCALLY in span's working tree (`dev-feedback/`, git-ignored — raw feedback is NEVER committed or pushed; CEO directive 2026-06-05, same rule as the research corpus), and PR sanitized distillations into the shipped skill. *Rejected:* `/span-start` reading local feedback files at runtime (would pull history into the very context `/clear` is freeing); committing raw feedback to the repo (contains personal project details — caught by codex challenge F3 + CEO on PR #5).
 - **CEO-fired only — no auto-trigger hook.** *Rejected:* threshold auto-fire (CEO wants to defer mid-delicate-process, not burn tokens).
 - **Codex invoked via `codex exec` directly, no wrapper** (Phase 0, below).
 - **v1.x `/handoff` skill uninstalls** as part of span v1 rollout.
@@ -201,9 +201,11 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - One-line CEO ping: "Any unstated conventions to flag — paths to avoid, naming, etc.?" Route surfaced ones to global CLAUDE.md before exiting.
    - *Output: confirmation all artifacts persisted; ready for `/clear`.*
 
-**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks closure until steps 3–5 are complete. Mechanism: `/span-start` step 0 writes a state file (`~/.claude/skills/span/state/<project-slug>.json` — keyed by project toplevel, since the harness exposes session IDs to hooks but not to skill runtime; concurrent same-worktree sessions share a gate, a documented limitation) marking the handoff in progress; each completed step updates it; the hook script (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json` — both Phase 1 artifacts) blocks exit while steps 3–5 are incomplete. Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; agent cannot — there is no retry-N-times bypass). Abandoned state (≥48h old, i.e. a crashed/dead session) is cleaned automatically; an actively-blocked session refreshes its state file and can never trip this.
+**Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks turn ends once an incomplete handoff goes quiet. Mechanism: `/span-start` step 0 writes a state file (`~/.claude/span-state/<project-slug>.json` — moved OUT of the skill dir in the 0.2.0 fix batch; symlink installs leaked state into the repo working tree. Keyed by project toplevel, since the harness exposes session IDs to hooks but not to skill runtime; concurrent same-worktree sessions share a gate, a documented limitation) marking the handoff in progress; each completed step updates it (refreshing `last_progress`); the hook (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json`) blocks while steps 3–5 are incomplete AND the handoff has been quiet past the grace window (30 min default, `SPAN_GATE_GRACE_S`, clamped 0–2h). Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; there is no retry-N-times bypass). Abandoned state (≥48h old) is cleaned automatically; an actively-blocked session refreshes the file's mtime and can never trip the cleanup.
 
-**Trigger: CEO-fired only.** No threshold auto-fire (CEO opted out — wants to defer mid-delicate-process). The Stop hook only blocks an exit with unfinished handoff work; it does not interrupt mid-session.
+**Honest limits (0.2.0, post-codex-review):** (a) the harness fires Stop at every assistant-turn end and cannot distinguish a turn end from a real `/clear`/session close — so within the grace window the gate fails open for genuine closures; it narrows the abandonment window, it does not eliminate it. The original "does not interrupt mid-session" claim was wrong both ways: the old gate DID interrupt mid-session, and the fixed gate cannot fully protect mid-grace. (b) Step marks are agent-written and unverifiable by the hook — a dishonest mark extends grace or releases the gate; honest marking is the contract (same honest-framing posture as the action ledger, review P1.1), and contributor-side ledger aggregation is the check for gaming patterns.
+
+**Trigger: CEO-fired only.** No threshold auto-fire (CEO opted out — wants to defer mid-delicate-process).
 
 ### Command 2: `/clear`
 
@@ -280,11 +282,11 @@ The single source for span's feedback loop and its two run modes. Span improves 
 **Two modes** (environment variable):
 
 - **User mode (default — `SPAN_DEV_FEEDBACK` unset/`0`):** all operational defenses active (dual-seam audit, action-ledger walkthrough, three-section template, categorial probe, Stop hook). Debrief + ledger go to **chat only**; no feedback files on the user's filesystem. (The dual-seam audit artifacts in `~/.claude/audits/` are the one out-of-project write in user mode — operational evidence, not feedback accumulation; explicitly exempt from the residence promise.) Step 1 reads only shipped reference data. The user's project receives only the routing the user asked for (memory / CLAUDE.md / body / pointer memory).
-- **Dev mode (`SPAN_DEV_FEEDBACK=1`):** same defenses, plus debrief + ledger written to `~/Developer/tooling/span/dev-feedback/YYYY-MM-DD-<source>-{sender,receiver}-feedback.md` **in span's repo, never the user's project**. Used by contributors dogfooding span.
+- **Dev mode (`SPAN_DEV_FEEDBACK=1`):** same defenses, plus debrief + ledger written to `~/Developer/tooling/span/dev-feedback/YYYY-MM-DD-<source>-{sender,receiver}-feedback.md` **in span's working tree, never the user's project — and LOCAL-ONLY: the directory is git-ignored; raw feedback is never committed or pushed** (personal project details; CEO directive 2026-06-05). Used by contributors dogfooding span.
 
 **How the loop closes (contributor side, release cadence):**
 
-- **A. Dogfooding → PRs.** Dev-mode feedback accumulates in span's repo; contributors periodically distill it into PRs updating the shipped taxonomy (`handoff-failure-modes.md`) / template / prompts; users get improvements via skill releases.
+- **A. Dogfooding → PRs.** Dev-mode feedback accumulates locally in span's working tree (git-ignored, never pushed); contributors periodically distill it into PRs updating the shipped taxonomy (`handoff-failure-modes.md`) / template / prompts — the distillation is the sanitization boundary; users get improvements via skill releases.
 - **B. Ledger aggregation** (ad-hoc, contributor-only): patterns across many runs — docs receivers never open (candidate removals), claims always inherited (verification-battery defaults), commands that always match (retirement candidates).
 - **C. Taxonomy growth:** new failure modes added when contributors notice them and PR them in. Per-debrief tagging by the writing agent is NOT a step (review P2.1 caught it as the next marker site).
 
@@ -358,7 +360,39 @@ All prior open questions are resolved (see "Decisions reached" at top + CEO dire
 
 **Open discussion (not decided):** the human-involvement trajectory. The goal is to replace the need for user intervention — a no/low-intervention state (the user still directs and fires the commands; "the pair is the user" stands). During development the CEO is *more* involved by design: every intervention is research data toward structural defenses that make the next intervention unnecessary. (Evidence to date: CEO interventions caught what both audit seams missed — `/tmp` policy, unstated conventions, scope drift. The open question is which interventions convert to structure and which remain inherently human.)
 
-**Still needed before implementation:** decide whether to dogfood Phase 1 on this project or a fresh one (cleaner data — implementation-time, not blocking); then the implementation itself (currently zero lines; the plan is the artifact).
+**Resolved 2026-06-04/05:** implementation landed at `0ace9cb` (PR #4). Dogfood #1 ran on span itself (sender 2026-06-04, receiver 2026-06-04/05); a second, independent run happened the same day on a second personal project (thin-session contrast). Results and the fix batch they produced: §Post-dogfood update below; raw data in `dev-feedback/` (local-only, git-ignored).
+
+### Post-dogfood update (2026-06-05, this fix batch)
+
+**First measurement (success criterion above):** codex caught 9 findings against the
+receiver's self-report vs ~10 in the pre-span #8/#9 baseline — count flat, severity
+down (baseline catches were collapsed-layer/laundered-"verified" grade; this round's
+were line-count, attribution-precision, and scope-narrowing grade). Verdict per the
+criterion: strengthen the dual seam — implemented as the dev-mode measurement pass in
+`/span-receive` step 5 (feedback file written at step 5, codex audits it, corrections
+applied marked-as-such).
+
+**Decided in this batch (CEO direction 2026-06-05):**
+- Dev machines set `SPAN_DEV_FEEDBACK=1` persistently (`~/.zshenv`). Tried the simple
+  fix first — the variable had never failed, it had never been SET. The Here run's
+  marker-file + `/span-mode` proposal is SHELVED unless the env var proves insufficient.
+- Every feedback file carries a **build stamp** (span build that produced it) and a
+  mandatory **end-of-experience addendum** — first write happens at step 4/5, the
+  addendum closes the file when the session's span work ends.
+- State moved to `~/.claude/span-state/` (symlink installs leaked runtime state into
+  the repo working tree).
+- Stop gate tolerates turn ends while the handoff actively progresses (30-min grace on
+  `last_progress`; the harness fires Stop at every turn end, not just session close —
+  PLAN's earlier "does not interrupt mid-session" was wrong).
+- Seam A stderr separated from the audit file (~1,100-line capture held ~40 lines of
+  findings).
+- Bodies never assert absence in prose (computed-check rule extended from counts to
+  existence claims); remote-destructive pending actions tell the receiver that user
+  authorization must name the exact artifact (classifier-tested, twice).
+- Six process clarifications from the second dogfood run's deviation list folded into
+  `/span-start` (explicit "(nothing this session)" per category; inline severity;
+  read-don't-assume in de-stale; any read-only sub-agent type for Seam B; sanctioned
+  deviations still disclosed; fold-back as an explicit per-item checklist).
 
 ## Plan provenance (action ledger applied to this plan)
 
@@ -374,4 +408,4 @@ span's own discipline applied reflexively — and a calibration guide for how mu
 
 ## Summary
 
-**`span` v1 = 2 skills + 3 shipped reference files + a Stop hook + a structural break** (`/span-start` → `/clear` → `/span-receive`), designed against a 9-data-point corpus of observed handoff failures. Its differentiators — a dual-seam writer/auditor audit (codex via direct `codex exec` + a fresh-context sub-agent, both mandatory), a self-reconstructed action ledger against marker-vs-work, and a release-cadence closed feedback loop — were not found in the 11+ tools surveyed (doc-level survey; inherited claims labeled in §Landscape). CEO-fired only; user mode writes no feedback files anywhere — its only out-of-project writes are the dual-seam audit artifacts in `~/.claude/audits/`; dev mode (`SPAN_DEV_FEEDBACK=1`) writes feedback only into span's repo.
+**`span` v1 = 2 skills + 3 shipped reference files + a Stop hook + a structural break** (`/span-start` → `/clear` → `/span-receive`), designed against a 9-data-point corpus of observed handoff failures. Its differentiators — a dual-seam writer/auditor audit (codex via direct `codex exec` + a fresh-context sub-agent, both mandatory), a self-reconstructed action ledger against marker-vs-work, and a release-cadence closed feedback loop — were not found in the 11+ tools surveyed (doc-level survey; inherited claims labeled in §Landscape). CEO-fired only; user mode writes no feedback files anywhere — its only out-of-project writes are the dual-seam audit artifacts in `~/.claude/audits/`; dev mode (`SPAN_DEV_FEEDBACK=1`) writes feedback only into span's working tree, where it stays local (git-ignored, never pushed).

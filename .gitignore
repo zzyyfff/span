@@ -18,3 +18,10 @@
 
 # OS / shell scratch
 *.bak
+
+# Dev-mode feedback is LOCAL-ONLY (CEO directive 2026-06-05): raw feedback
+# contains personal project details and must NEVER be committed or pushed —
+# even though this repo is private. Same rule as the research corpus.
+# Contributors PR sanitized distillations into the shipped reference files.
+dev-feedback/*
+!dev-feedback/.gitkeep
