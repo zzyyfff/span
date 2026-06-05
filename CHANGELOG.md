@@ -19,9 +19,11 @@ feedback stays local; decisions in `docs/PLAN.md` §Review cycle 1 update.
 ### Changed — efficiency (cut redundancy, keep the best-formed variant)
 - **Seams run in parallel** (codex in background while the sub-agent works) with
   **declared lanes**: Seam A filesystem-only (cross-doc consistency, dates, counts,
-  framing; abstains on network claims by design), Seam B live-world (battery
-  execution, `gh`/network, freshness). First seam overlap was observed this cycle;
-  lanes cut the duplication without losing either perspective.
+  framing; abstains on network claims by design), Seam B fresh-context semantics
+  (writer-invested assumptions, omissions, chat-surfaced conventions — its
+  irreplaceable half) plus live-world execution (battery, `gh`/network, freshness).
+  First seam overlap was observed this cycle; the lanes redistribute the
+  *mechanical* checks only — neither seam's semantic perspective is cut.
 - **The battery is executed once, by Seam B** — the writer authors it; fresh context
   is closest to receiver conditions ("batteries need execution, not authorship").
 - **Step-1 body is explicitly a DRAFT** — polish once after the seams, not before

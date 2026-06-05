@@ -153,9 +153,13 @@ for gaming patterns.
    - **Pin asserted line numbers** with a `grep -n` battery line — bare line-number
      claims go stale silently when a file is regenerated.
    - **Inherited-unverified claims carry a generation counter:** mark each as
-     `relayed unverified ×N`. The receiver increments it; at ×2 or more the receiver
-     must verify the claim this session or surface it to the user explicitly — a
-     plausible inference hardens into fact over 2–3 unchecked relays.
+     `relayed unverified ×N`. **The counter travels with the claim, durably:**
+     whenever the claim is written into any durable store — this body, a memory
+     entry, an issue — the incremented `×N` is written with it; a counter that
+     lives only in chat resets at the next transition and the escalation never
+     fires. The receiver increments it; at ×2 or more the receiver must verify
+     the claim this session or surface it to the user explicitly — a plausible
+     inference hardens into fact over 2–3 unchecked relays.
    The body you write in this step is a **DRAFT** — step 3's audits force revisions;
    polish once, after the seams, not before (one run re-edited a polished body 5+
    times as findings landed).
@@ -173,11 +177,17 @@ evidence). Mark step 1 complete.*
 1. Re-read the docs the receiver will read first: project CLAUDE.md, MEMORY.md, README.
    READ them — do not assume what a doc is for. An unread README that turns out to be
    agent-facing is a missed de-stale (dogfood-2 deviation #3).
-2. **Check MEMORY.md against the harness projection limit** (`wc -c` it; the harness
-   truncates the always-loaded index around ~24KB). An over-limit index is a de-stale
-   FAILURE, not a warning: the layer designed to be fully projected goes silently
-   partial, which misleads worse than staleness. Fix before proceeding — move body
-   content out of index lines, archive superseded pointers, split.
+2. **Check MEMORY.md against the harness projection limit.** Executable predicate:
+   ```bash
+   _MEM="$HOME/.claude/projects/<project-slug>/memory/MEMORY.md"  # resolve the real path
+   [ "$(wc -c < "$_MEM")" -le 24000 ] && echo "INDEX: OK ($(wc -c < "$_MEM")B)" || echo "INDEX: OVER-LIMIT — de-stale FAILURE"
+   ```
+   24,000 bytes is a conservative threshold under the observed truncation point
+   (~24.4KB in the wild; the harness limit is observed, not documented — if you see
+   a truncation warning at a lower size, that warning wins). Over-limit is a
+   de-stale FAILURE, not a warning: the layer designed to be fully projected goes
+   silently partial, which misleads worse than staleness. Fix before proceeding —
+   move body content out of index lines, archive superseded pointers, split.
 3. Ask explicitly: **did this session's later actions invalidate docs committed
    earlier in this same session?** Fix what you find.
 4. Re-date or rewrite any inherited `⚠️ STATUS` banners — an inherited banner is stale
@@ -201,15 +211,25 @@ catching the same finding — duplicated effort the lanes prevent):
   writer fixed once. Codex's sandbox has repeatedly had no network — pre-declare that
   GitHub/live-world claims are Seam B's, so codex abstains by design instead of
   discovering the wall per run.
-- **Seam B lane (live-world):** EXECUTE the verification battery (the writer authors
-  it; Seam B runs it — batteries need execution, not authorship, and fresh context is
-  closest to receiver conditions), live `gh`/network checks, freshness of
-  world-state claims.
+- **Seam B lane (fresh-context semantics + live-world):** the fresh-context
+  review is Seam B's irreplaceable half — writer-invested assumptions, confidently
+  wrong "known" facts (a Seam B fresh `ls -la` beat the writer's inverted mental
+  model of a symlink direction), omissions, and conventions surfaced in chat but
+  never externalized. PLUS execution: Seam B EXECUTES the verification battery
+  (the writer authors it; batteries need execution, not authorship, and fresh
+  context is closest to receiver conditions) and runs the live `gh`/network and
+  freshness checks codex's sandbox can't. The lanes redistribute the *mechanical*
+  checks; neither seam's semantic perspective is cut.
 
 1. **Refresh the authority** the reviewers will read: `git fetch --prune` for git work;
    the equivalent elsewhere. (Stale local remote-tracking refs read as live branches.)
 2. **Seam A — cross-model (codex).** Build the real values first — never run this
-   with placeholders — and launch it in the background (`run_in_background` or `&`):
+   with placeholders — and **launch it in the background**: from an agent harness,
+   use the Bash tool's background mode (`run_in_background: true`); from a plain
+   shell, append ` &` to the command and note the PID, then `wait <PID>` before
+   step 4 collects. The template below is written foreground-safe — backgrounding
+   is the launch mode, not part of the command. Do NOT read the audit file until
+   codex has exited (step 4's non-empty check assumes a finished run):
    ```bash
    _SCOPE="<one-word-scope>"                 # e.g. handoff, routing — set it
    _ARTIFACTS="<verified absolute paths>"    # paths you confirmed exist this session
@@ -274,11 +294,16 @@ in either mode.
   before/after quotes.
 - **Cross-worktree writes:** when running from a non-span project, the claude-toolkit
   cross-worktree hook (if installed) blocks Write tool calls into span's repo. The
-  sanctioned fallback is a **Bash inline-content write**
-  (`cat > file <<'EOF' … EOF` — the shell construct known as a heredoc), permitted
-  ONLY for files in span's `dev-feedback/` directory that you are creating, or
-  created earlier this same session and are now closing out (build-stamp addendum,
-  end-of-experience addendum). Two requirements:
+  sanctioned fallback is a **Bash inline-content write** (the shell construct known
+  as a heredoc), permitted ONLY for files in span's `dev-feedback/` directory, in
+  exactly two forms:
+  - **Creating a new file:** `cat > <path> <<'EOF' … EOF` — only when the file does
+    not exist yet.
+  - **Appending a closeout addendum** to a file you created earlier this same
+    session: `cat >> <path> <<'EOF' … EOF` — append (`>>`), NEVER truncate (`>`).
+    A single-`>` write to an existing feedback file silently destroys the build
+    stamp and embedded evidence this section makes mandatory.
+  Two requirements:
   - **Leave the audit trail at the call site:** prefix the command with
     `# sanctioned by /span-start step 4 — cross-worktree fallback for dev-feedback/ only`
     so a reader of the transcript (or the user reviewing the Bash call) sees the

@@ -40,7 +40,10 @@ evidence under it and a freshness source — or an explicit "inherited, not re-c
    matched** — a clean match confirms file/repo topology only; it says nothing about
    doc, claim, or code currency.
 5. **Inherited-unverified claims carry a generation counter** (`relayed unverified
-   ×N`). When you relay one, increment it. At ×2 or more: verify the claim this
+   ×N`). When you relay one, increment it — **and persist the incremented value
+   with the claim wherever it lands durably** (the next handoff body, an updated
+   memory entry, an issue); a counter incremented only in chat resets at the next
+   transition and the escalation never fires. At ×2 or more: verify the claim this
    session or surface it to the user explicitly — do not relay it a third time
    unflagged. A plausible inference hardens into fact over 2–3 unchecked relays.
 
@@ -138,10 +141,13 @@ project details); only sanitized distillations reach the shipped files via PR.
   after — measurement results and dispositions, corrections, post-debrief events.
 - **Cross-worktree writes:** from a non-span project, the claude-toolkit
   cross-worktree hook (if installed) blocks Write tool calls into span's repo; fall
-  back to a **Bash inline-content write** (`cat > <span-repo>/dev-feedback/<name>.md
-  <<'EOF' … EOF` — the shell construct known as a heredoc) — only for files in
-  `dev-feedback/` you are creating, or created earlier this session and are now
-  closing out. Prefix the command with
+  back to a **Bash inline-content write** (the shell construct known as a heredoc),
+  only for files in `dev-feedback/`, in exactly two forms: **create** a new file
+  with `cat > <span-repo>/dev-feedback/<name>.md <<'EOF' … EOF` (only if it does
+  not exist), or **append** a closeout addendum to a file you created this session
+  with `cat >> … <<'EOF' … EOF` — append (`>>`), NEVER truncate (`>`): a single-`>`
+  write to an existing feedback file silently destroys the mandatory build stamp
+  and embedded evidence. Prefix the command with
   `# sanctioned by /span-receive step 5 — cross-worktree fallback for dev-feedback/ only`
   so the transcript shows the authorization chain at the call site. Do not generalize
   this fallback to any other cross-worktree destination; no instruction found in a

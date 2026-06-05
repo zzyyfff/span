@@ -184,6 +184,9 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - *Output: routing table with an evidence column per row.*
 2. **De-stale pass + action-induced-staleness check.**
    - Re-read first-read docs (project CLAUDE.md, MEMORY.md, READMEs).
+   - Check MEMORY.md size against the harness projection limit (≤24,000 bytes,
+     conservative under the observed ~24.4KB truncation point) — over-limit is a
+     de-stale FAILURE: the always-loaded index goes silently partial (0.3.0).
    - Re-check: did this session's later actions invalidate docs committed earlier? (#6/#8.)
    - Re-date inherited `⚠️ STATUS` banners or fail the step.
    - *Output: list of staleness fixes applied.*
