@@ -31,8 +31,12 @@ facts in the same session.
    matters cross-session.
 2. **Environment & infrastructure facts.** Worktrees (paths, branches, active, stale
    refs), repos (names, visibility), hosting, accounts, secrets *locations* (never the
-   secrets). The can't-be-rederived facts. *Typically lives:* project CLAUDE.md or
-   project memory; verify with commands at handoff time.
+   secrets). The can't-be-rederived facts. Include **dated environment quirks**
+   observed this session — tool failures, transient breakage, permission oddities —
+   recorded as a dated observation with the workaround attached ("possibly transient;
+   on <date>, X failed; prefer Y"). Three lines in a body have saved a future
+   reviewer run. *Typically lives:* project CLAUDE.md or project memory for durable
+   facts; the handoff body for dated quirks; verify with commands at handoff time.
 3. **Process / workflow mechanics & gotchas.** How work flows here + the traps: merge
    method, hook false-positives, cwd quirks, build commands, "never do X."
    *Typically lives:* project CLAUDE.md for routine flow; project memory for gotchas.

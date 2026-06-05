@@ -184,6 +184,9 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - *Output: routing table with an evidence column per row.*
 2. **De-stale pass + action-induced-staleness check.**
    - Re-read first-read docs (project CLAUDE.md, MEMORY.md, READMEs).
+   - Check MEMORY.md size against the harness projection limit (≤24,000 bytes,
+     conservative under the observed ~24.4KB truncation point) — over-limit is a
+     de-stale FAILURE: the always-loaded index goes silently partial (0.3.0).
    - Re-check: did this session's later actions invalidate docs committed earlier? (#6/#8.)
    - Re-date inherited `⚠️ STATUS` banners or fail the step.
    - *Output: list of staleness fixes applied.*
@@ -215,7 +218,7 @@ Existing Claude Code primitive. Structural break. No design changes.
 
 1. **Run the verification battery THIS session AND open canonical docs with evidence.**
    - Run the body's verification commands + `pwd` + `git worktree list`.
-   - Open the handoff body and the canonical authority its READ FIRST names (for span's own dev sessions: the pivot memory `project_v2_research_pivot.md`). Each: path + quote + freshness.
+   - Open the handoff body and the canonical authority its READ FIRST names — the body carries an explicit `CANONICAL: <path>` line as of 0.3.0 (the prior implicit naming let a pressured receiver argue no canonical doc was named; and this plan's earlier parenthetical pointing at a `project_v2_research_pivot.md` memory was stale — that memory never made it into span's project index, PLAN itself carried the load). Each: path + quote + freshness.
    - *Output: verification table (command + result + match) AND evidence-artifact list (path + quote + freshness).*
 2. **Read the body's READ FIRST + suggested-skills sections; act on them.**
    - READ FIRST names blocking preconditions and any sender-flagged "if X exists, read it" instruction.
@@ -393,6 +396,51 @@ applied marked-as-such).
   `/span-start` (explicit "(nothing this session)" per category; inline severity;
   read-don't-assume in de-stale; any read-only sub-agent type for Seam B; sanctioned
   deviations still disclosed; fold-back as an explicit per-item checklist).
+
+### Review cycle 1 update (2026-06-05, the 0.3.0 batch)
+
+**First full feedback-review cycle** (CEO-fired, per §Feedback & modes): 6 unreviewed
+dev-mode feedback files, all stamped `a79f41c` (zero relevance decay), spanning two
+complete sender→receiver round trips plus two singles across three different projects.
+
+**Second + third measurements (success criterion):** assistant receiver — 17 codex
+findings, ~10 sharing one root cause; span-020 receiver — 10 findings, 6 sharing the
+same root cause: **the feedback file narrated verification without embedding the
+outputs**, so the artifact couldn't be audited standalone. Verdict: not a dual-seam
+weakness but a template gap — fixed in 0.3.0 as the mandatory embed-the-evidence
+section. The catch count stays the metric; expect it to drop once files carry their
+own proof (if it doesn't, the next cycle looks deeper).
+
+**Batch-size experiment (CEO-initiated this cycle):** reviewing all 6 cost ~2% of a
+1M context window — nowhere near saturation — but the strongest finding required the
+convergence of 3 independent receivers; fewer files would have left an anecdote.
+**Process rule going forward:** review when a build change is pending OR ≥2
+independent round trips have accumulated, whichever comes first; cap a batch around
+10–12 files for readability, not memory.
+
+**Efficiency posture (CEO direction this cycle):** `/span-start` cost is real but the
+spend is the protection — so cuts target REDUNDANCY, keeping the variant formed for
+best effectiveness: seams parallelized with declared lanes (first seam overlap
+observed, n=1 of 2 runs — track it); battery executed once, by Seam B (fresh context
+≈ receiver conditions), not twice; body explicitly DRAFT until post-seam (one run
+re-polished 5+ times); incremental-persistence posture documented (route-as-you-go
+collapsed a 350k-token session's handoff to one pass). Kept deliberately: the
+body/reference-memory overlap (receiver-judged good redundancy — the reference is
+what survives the body's aging), and both seams (differently-fallible was
+demonstrated again: codex caught a second copy of a fact Seam B's fix missed, Seam B
+caught a CI flip mid-write that codex's sandbox couldn't see).
+
+**Also fixed in 0.3.0 from this cycle's evidence:** codex-template stdin hang
+(`</dev/null` — a 10-minute silent stall with a 0-byte audit file, hit live);
+MEMORY.md over-limit as de-stale failure (an index 33% over the projection limit was
+silently truncated in use); generation counter on inherited-unverified claims (one
+claim reached ×2 unchecked); battery design rules (per-claim coverage, does-NOT-verify
+annotations, inline trap-disarming, guard-then-probe, grep-pinned line numbers);
+prose-count rule extended to MEMORY.md pointer lines; "heredoc" renamed to plain
+language with a sanction comment required at the call site; suggested-skills must be
+fireable + explicit "none apply"; four failure modes added to the shipped taxonomy
+(ambiguous residence wording, feedback-layer marker substitution, index truncation,
+multi-generation inheritance hardening).
 
 ## Plan provenance (action ledger applied to this plan)
 
