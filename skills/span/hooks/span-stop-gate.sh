@@ -9,7 +9,24 @@
 #   exit 0 always (a misbehaving gate must never wedge the session)
 #
 # State files are written by /span-start (step 0) at
-# ~/.claude/skills/span/state/<cwd-slug>.json and updated per completed step.
+# ~/.claude/span-state/<cwd-slug>.json (OUTSIDE the skill dir — symlink installs
+# leaked runtime state into the repo working tree) and updated per completed step.
+#
+# Turn-end tolerance: the harness fires Stop at EVERY assistant-turn end, not
+# just session close (dogfood #1 discovery). The gate therefore allows turn
+# ends while the handoff is actively progressing — last_progress within
+# SPAN_GATE_GRACE_S (default 30 min, clamped 0-7200; 0 = strict always-block) —
+# and blocks only once an incomplete handoff has gone quiet longer than that.
+# Covers mid-handoff conversation and the step-5 question to the user.
+#
+# HONEST LIMITS (codex review, 0.2.0): (a) within the grace window the harness
+# cannot distinguish a turn end from a real /clear or session close, so the
+# gate FAILS OPEN for genuine closures during active progress — it narrows the
+# abandonment window, it does not eliminate it. (b) last_progress and step
+# marks are written by the agent and unverifiable here — a dishonest mark
+# extends grace or releases the gate. Honest marking is the contract (same
+# posture as the self-reconstructed action ledger); contributor-side ledger
+# aggregation is the check for gaming patterns.
 #
 # Escape hatches (defense against a permanently-blocked session):
 #   - EXIT_WITHOUT_HANDOFF=1 in the environment (user-set only) -> allow
@@ -26,7 +43,7 @@ if [ "${EXIT_WITHOUT_HANDOFF:-0}" = "1" ]; then
   exit 0
 fi
 
-STATE_DIR="${SPAN_STATE_DIR:-$HOME/.claude/skills/span/state}"
+STATE_DIR="${SPAN_STATE_DIR:-$HOME/.claude/span-state}"
 [ -d "$STATE_DIR" ] || exit 0
 
 INPUT=$(cat 2>/dev/null || true)
@@ -37,8 +54,9 @@ PYTHON_CMD=$(command -v python3 || command -v python || true)
 # NOTE: the hook payload travels via env var, NOT stdin — `python -` consumes
 # stdin for the program text (the heredoc), so piping the payload would be
 # silently lost and the gate would always fail open.
-SPAN_HOOK_INPUT="$INPUT" "$PYTHON_CMD" - "$STATE_DIR" <<'PYEOF'
-import json, os, subprocess, sys, time
+SPAN_HOOK_INPUT="$INPUT" SPAN_GATE_GRACE_S="${SPAN_GATE_GRACE_S:-1800}" \
+  "$PYTHON_CMD" - "$STATE_DIR" <<'PYEOF'
+import datetime, json, os, subprocess, sys, time
 
 state_dir = sys.argv[1]
 
@@ -61,7 +79,15 @@ except Exception:
 slug = top.replace("/", "-")
 state_path = os.path.join(state_dir, f"{slug}.json")
 if not os.path.exists(state_path):
-    sys.exit(0)
+    # Legacy-path compatibility (pre-0.2.0 builds wrote state inside the skill
+    # dir): honor an in-flight handoff started by the old build rather than
+    # silently failing open across an upgrade.
+    legacy = os.path.join(
+        os.path.expanduser("~/.claude/skills/span/state"), f"{slug}.json")
+    if os.path.exists(legacy):
+        state_path = legacy
+    else:
+        sys.exit(0)
 
 try:
     with open(state_path) as f:
@@ -96,6 +122,30 @@ if required <= done:
     except OSError:
         pass
     sys.exit(0)
+
+# Turn-end tolerance: the harness fires Stop at every assistant-turn end. While
+# the handoff is actively progressing (last step completion within the grace
+# window), allow the turn to end — this covers conversation between steps and
+# the step-5 question to the user. blocked_count writes never touch
+# last_progress, so blocking cannot extend its own grace.
+try:
+    grace_s = int(os.environ.get("SPAN_GATE_GRACE_S", "1800"))
+except ValueError:
+    grace_s = 1800
+# Clamp: negative would block mid-handoff conversation (use 0 explicitly for
+# strict always-block); huge values would disable enforcement via a stale
+# shell export. Cap at 2h.
+grace_s = max(0, min(grace_s, 7200))
+last_progress = state.get("last_progress") or state.get("started")
+if last_progress:
+    try:
+        ts = datetime.datetime.strptime(last_progress, "%Y-%m-%dT%H:%M:%SZ")
+        ts = ts.replace(tzinfo=datetime.timezone.utc)
+        quiet = (datetime.datetime.now(datetime.timezone.utc) - ts).total_seconds()
+        if 0 <= quiet < grace_s:
+            sys.exit(0)
+    except ValueError:
+        pass  # unparseable timestamp -> fall through to blocking (fail closed)
 
 blocked = int(state.get("blocked_count", 0))
 state["blocked_count"] = blocked + 1
