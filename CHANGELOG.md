@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.3.0 — 2026-06-05 — first full review cycle: evidence-embedding + efficiency batch
+
+First update produced by a full feedback-review cycle: 6 dev-mode feedback files
+(two complete sender→receiver round trips + two singles, across three projects, all
+on build `a79f41c`), reviewed and distilled per the release-cadence loop. Raw
+feedback stays local; decisions in `docs/PLAN.md` §Review cycle 1 update.
+
+### Fixed
+- **Seam A codex template hung without a stdin redirect** — from non-interactive
+  shells, `codex exec` waited on stdin until the 600s timeout fired, leaving a
+  0-byte audit file (hit live; cost a silent 10 minutes). `</dev/null` added, plus
+  an explicit "verify the audit file is non-empty" check.
+- Stale `project_v2_research_pivot.md` reference in PLAN's receiver spec — that
+  memory never carried the load; the `CANONICAL:` line (below) replaces implicit
+  canonical-doc naming.
+
+### Changed — efficiency (cut redundancy, keep the best-formed variant)
+- **Seams run in parallel** (codex in background while the sub-agent works) with
+  **declared lanes**: Seam A filesystem-only (cross-doc consistency, dates, counts,
+  framing; abstains on network claims by design), Seam B live-world (battery
+  execution, `gh`/network, freshness). First seam overlap was observed this cycle;
+  lanes cut the duplication without losing either perspective.
+- **The battery is executed once, by Seam B** — the writer authors it; fresh context
+  is closest to receiver conditions ("batteries need execution, not authorship").
+- **Step-1 body is explicitly a DRAFT** — polish once after the seams, not before
+  (one run re-edited a polished body 5+ times as findings landed).
+- **Incremental-persistence posture documented:** route facts as they happen and the
+  pre-/clear walk becomes confirmation, not bulk writing.
+- Receiver measurement pass: hand codex the handoff body alongside the feedback
+  file; may run in the background (observed zero wall-clock cost).
+
+### Added
+- **Embed-the-evidence (mandatory) in feedback files:** raw battery outputs, probe
+  statuses, before/after quotes — in two audited runs the majority of measurement
+  findings traced to evidence living in chat only, making the artifact unauditable
+  standalone (feedback-layer marker substitution, now in the taxonomy).
+- **`CANONICAL: <path>` line** in the handoff body's READ FIRST block.
+- **Generation counter on inherited-unverified claims** (`relayed unverified ×N`);
+  at ×2+ the receiver verifies or escalates — one claim reached two generations
+  unchecked this cycle.
+- **MEMORY.md over-limit = de-stale failure:** the harness truncates the
+  always-loaded index (~24KB observed); an index meant to be fully projected was
+  silently partial in one run.
+- **Battery design rules:** per-claim coverage; "does NOT verify" annotations;
+  inline trap-disarming; guard-then-probe where absence is the signal (an auth
+  failure also 404s); `grep -n`-pinned line numbers; prose-count rule extended to
+  MEMORY.md pointer lines.
+- **"Oriented-and-awaiting" named as a legitimate landing state** — when all pending
+  actions are trigger-gated, awaiting the trigger IS the correct next action.
+- Suggested-skills rules: only receiver-fireable names; explicit "none apply."
+- Fix-by-search rule: multi-copy facts get grepped, not fixed from memory (a second
+  inverted-fact copy survived a context-by-context fix this cycle).
+- Dated environment quirks added to fact-inventory category 2.
+- **Four failure modes added to the shipped taxonomy:** ambiguous residence wording
+  read expansively under momentum (promoted from dogfood #1, root of the 0.2.0
+  privacy incident); feedback-layer marker substitution; always-loaded index
+  truncation; multi-generation inheritance hardening.
+- Cross-worktree fallback renamed in plain language (**Bash inline-content write**,
+  with "heredoc" as the parenthetical) + a sanction comment required at the call
+  site, so the transcript shows the authorization chain; the new-files-only letter
+  extended to same-session closeout of files you created (matching its spirit).
+
+### Process
+- Batch-size rule for future review cycles: review when a build change is pending OR
+  ≥2 independent round trips have accumulated, whichever comes first (~10–12 file
+  readability cap). This cycle: 6 files ≈ 2% of context; the strongest finding
+  needed 3 independent receivers to converge.
+
 ## 0.2.0 — 2026-06-05 — post-dogfood fix batch
 
 First update produced by span's own feedback loop: dogfood #1 (span repo, sender +
