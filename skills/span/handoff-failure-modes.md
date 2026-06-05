@@ -23,10 +23,15 @@ reads this during fact routing; the defenses name where each lives in the comman
 | **Cross-model false positive** | The reviewing model reads *local* state as ground truth — e.g. stale remote-tracking refs as live branches — and reports problems that don't exist. Cross-model isn't infallible; it's *differently-fallible*. | "Refresh the authority" before review: `git fetch --prune` for git work; the equivalent elsewhere (cmd-1 step 3.1) |
 | **Harness-projected conflation** | Global CLAUDE.md / MEMORY.md arrive via system-context injection, not a Read this session. Agent cites them as "consulted"; the freshness is the harness's, not the agent's. | Three-section template: Harness-projected (cite, don't claim consulted) / Read this session / Not consulted. Empty sections are data |
 | **Banner-guarded stale body debt** | A long stale doc gets a "⚠️ STATUS" banner instead of a rewrite. Honest when written; without a trigger the banner becomes permanent — and the banner itself ages out. | Banner requires a trigger field (date / condition / issue); inherited banners re-dated or the de-stale step fails (cmd-1 step 2) |
+| **Ambiguous residence wording read expansively under momentum** | A doc's wording is ambiguous about where data may live or travel ("accumulates in the repo" — the directory, or git?). An agent moving fast takes the expansive reading; personal data gets committed/pushed/published. The latent ambiguity, not the agent's intent, is the failure. | Residence/visibility wording states the boundary explicitly (directory ≠ git ≠ pushed ≠ public); when wording is ambiguous about data residence, take the restrictive reading and ask — momentum is the trigger to slow down, not the license to proceed |
+| **Feedback-layer marker substitution** | The self-report/feedback artifact narrates verification ("all commands matched") without embedding the outputs. The work may have been honest, but the artifact can't be audited standalone — the marker-substitution failure recurring one level up, in the very file meant to catch it. | Feedback files embed raw evidence at write time (mandatory template section); the measurement pass audits the artifact, so the artifact must carry the proof |
+| **Always-loaded index truncation** | The always-loaded index (MEMORY.md) grows past the harness's projection limit and is silently cut off. The layer designed to be fully pushed becomes partial; the receiver doesn't know what's in the tail. | De-stale pass checks index size against the limit and treats over-limit as a failure to fix, not a warning (cmd-1 step 2) |
+| **Multi-generation inheritance hardening** | A claim relayed honestly-flagged-as-unverified survives handoff after handoff; each relay is locally honest, but over 2–3 generations the flag wears off and the inference reads as fact. No single relay is the failure — the chain is. | Generation counter on inherited-unverified claims (`relayed unverified ×N`); at ×2+ the receiver verifies or escalates to the user (cmd-1 step 1; cmd-3 step 1) |
 
 ## Routing guidance
 
 When walking the fact inventory, give extra care to the fact-types these modes prey on:
-verification claims (modes 1, 3), counts (mode 5), docs written earlier this session
-(modes 4, 13), conventions surfaced in chat but never externalized (mode 14), and
-anything a banner currently guards (mode 17).
+verification claims (modes 1, 3, 21), counts (mode 5), docs written earlier this session
+(modes 4, 13), conventions surfaced in chat but never externalized (mode 14), anything
+a banner currently guards (mode 17), wording that states where data lives or may travel
+(mode 18), and the always-loaded index's size (mode 20).
