@@ -13,7 +13,7 @@ skills/span/
 ├── handoff-failure-modes.md       # the empirical failure-mode taxonomy (shipped reference)
 ├── handoff-fact-inventory.md      # the 15-category fact-type inventory (shipped reference)
 ├── handoff-action-ledger-template.md
-└── hooks/span-stop-gate.sh        # Stop hook: blocks session close while a handoff is mid-flight
+└── hooks/span-stop-gate.sh        # Stop hook: blocks turn ends once a mid-flight handoff goes quiet
 ```
 
 ## Install
@@ -63,10 +63,10 @@ No CLI, no PATH changes, no accumulating folders in your projects.
 2. `/clear`.
 3. First action after: `/span-receive`.
 
-Modes: by default span writes **no feedback files** — debriefs and ledgers go to chat; the only out-of-project writes are audit artifacts in `~/.claude/audits/`. Contributors dogfooding span set `SPAN_DEV_FEEDBACK=1` to also write debriefs into this repo's `dev-feedback/` (path override: `SPAN_DEV_FEEDBACK_DIR`).
+Modes: by default span writes **no feedback files** — debriefs and ledgers go to chat; the only out-of-project writes are audit artifacts in `~/.claude/audits/`. Contributors dogfooding span set `SPAN_DEV_FEEDBACK=1` to also write debriefs into this repo's `dev-feedback/` (path override: `SPAN_DEV_FEEDBACK_DIR`). That directory is git-ignored and **local-only — raw feedback is never committed or pushed**; it contains personal project details.
 
-Stuck gate escape hatch: `EXIT_WITHOUT_HANDOFF=1` (user-set), plus a built-in 3-block circuit breaker and 48h stale-state cleanup.
+Gate behavior: the Stop hook tolerates turn ends while a handoff is actively progressing (30-minute grace on step completions, `SPAN_GATE_GRACE_S` to tune, clamped to 0–2h) and blocks every turn end once an incomplete handoff goes quiet past that. Known limitation: within the grace window the harness cannot distinguish a turn end from a real `/clear`/session close, so the gate narrows the abandonment window rather than eliminating it. Escape hatches: `EXIT_WITHOUT_HANDOFF=1` (user-set only) and 48h stale-state cleanup. Runtime state lives in `~/.claude/span-state/`.
 
 ## Feedback loop
 
-Span improves at release cadence, not per-user runtime: contributors dogfood, accumulate dev-mode feedback here, and PR distillations into the shipped reference files. `/span-start` never reads feedback files at runtime.
+Span improves at release cadence, not per-user runtime: contributors dogfood, accumulate dev-mode feedback locally (git-ignored, never pushed), and PR **sanitized distillations** into the shipped reference files — distillation is the sanitization boundary. `/span-start` never reads feedback files at runtime.
