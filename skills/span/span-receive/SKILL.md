@@ -46,9 +46,42 @@ evidence under it and a freshness source — or an explicit "inherited, not re-c
    transition and the escalation never fires. At ×2 or more: verify the claim this
    session or surface it to the user explicitly — do not relay it a third time
    unflagged. A plausible inference hardens into fact over 2–3 unchecked relays.
+   - **Verifying has a *third* outcome, not two.** Not just confirmed / refuted —
+     **"evidence reshaped the claim"** (the check came back partly true, with a
+     different boundary than stated). Record the reshaped claim, not the original with
+     a checkmark; a binary confirm/refute quietly rounds a reshaped claim back to the
+     original.
+   - **×1 is not due diligence.** The first relay is still an unverified relay — the
+     counter measures relays, not effort. Don't treat "only ×1" as a reason to skip a
+     cheap check on a load-bearing claim.
+   - **Dormancy probe (age, not just generations).** If the prior handoff is older than
+     a few days, default-probe its load-bearing inherited claims even at ×1 — claims rot
+     by *sitting*, not only by relaying (a 21-day-dormant claim had silently gone stale;
+     this is the age axis, distinct from the relay-count axis).
 
-*Output: a verification table (command → result → match?) AND an evidence-artifact
-list (path → quote → freshness). A clean table does NOT license skipping the opens.*
+*Output: fill this **evidence skeleton** — a fixed shape so the evidence is supplied, not
+narrated. A prose "I verified everything matched" does not satisfy it; the cells do.*
+
+```
+Battery:   | command | result (actual output) | expected | match? | does-NOT-verify |
+Artifacts: | path | quoted line | freshness (when/by whom) |
+```
+- **Absence is evidence, with provenance.** When the signal IS an empty result (exit 0, zero
+  rows, a 404 you expected), record the command AND its exit/row count — "the absence is the
+  evidence" only if you show the absence. An empty cell is not an absence claim; the
+  command-that-returned-empty is.
+- **Inherited row.** A claim you did NOT check this session goes in its own row marked
+  `inherited @ <source>, <date>` — never blended into a "match?" cell as if re-run.
+- **Attested-negative (transcript-only).** A claim whose only evidence is "the user said so
+  earlier" / "the transcript shows it" is its own bucket — true, but attested, not
+  re-derived. Mark it so; do not promote it to a defended row.
+- **Instrument-faithfulness.** Embedded output can faithfully copy a *lying instrument* (a
+  true, defended count that was itself a 3× undercount). For any count, name the **arithmetic
+  basis** — which command over which set — not just the number; a faithful copy of a wrong
+  instrument is still wrong (failure mode 24).
+
+A clean table does NOT license skipping the canonical-doc opens (it checks topology, not
+content).
 
 ## Step 2: Honor READ FIRST + surface suggested skills
 
@@ -86,6 +119,23 @@ inherited.
 in the body is gated on an external trigger (user, scheduled job, third party), the
 correct immediate next action is to say so and await the trigger — not to invent
 work to look landed.
+
+A few report-layer rules these sections depend on:
+- **Name the memory hole; never fill it.** When the user references a decision/grant/event
+  that no store recorded ("like we agreed", "the fix you did earlier"), that reference IS the
+  hole-detector — treat it as gold, not as a cue to reconstruct. Say "I don't have that
+  recorded" and, if the body carries a `SENDER TRANSCRIPT:` breadcrumb, offer to look it up
+  (Wave-3 capability) rather than confabulate a plausible account (failure mode 22).
+- **Surface a project mismatch loudly.** If the handoff body is about a *different* project
+  than the folder you're sitting in (cross-project handoff), say so in the first lines — a
+  receiver who silently assumes "this folder = this handoff" orients against the wrong tree.
+- **Layer A vs READ FIRST is not a contradiction.** Layer A says "don't claim you *consulted*
+  a harness-projected doc." READ FIRST may tell you to *open* one (e.g. re-read a CLAUDE.md).
+  If you actually opened it this session, it moves to **Layer B** for that read (path + quote +
+  freshness) — "projected" and "Read-this-session" are about the *act*, not the file.
+- **Talk to the human in plain language by default.** The handoff *body* stays technical
+  (it's for the next agent), but your report and questions to the user lead with outcomes in
+  plain terms — engineering shorthand is glossed or dropped.
 
 ## Step 4: Open categorial probe (self-fired, verbatim)
 

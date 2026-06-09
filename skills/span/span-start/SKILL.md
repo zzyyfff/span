@@ -152,6 +152,26 @@ for gaming patterns.
      line").
    - **Pin asserted line numbers** with a `grep -n` battery line — bare line-number
      claims go stale silently when a file is regenerated.
+   - **Watch empty-pipe exit codes.** A piped probe whose last stage is `| tail` or
+     `grep -vi` exits 0 (or 1) on *empty input*, so a `... || echo MISSING` fallback
+     never fires and the receiver reads a blank as a pass. Test the real value, or
+     `wc -l`/`-c` the result and assert the count.
+   - **Ranges and `file`, not memorized scalars.** "expect ~26 rows" or `file X`
+     survives a small drift; a hard-coded count breaks on the next legit change and
+     trains the receiver to ignore the mismatch. State the **tolerance AND its basis**
+     ("expect 5 skill files — the shipped surface").
+   - **One consent-cheap probe per load-bearing claim.** The receiver runs the battery
+     under its own permissions — a probe that needs a prod read or a destructive flag
+     gets *denied* for them, leaving the claim unchecked. Prefer a read the receiver can
+     actually run; if none exists, say the claim is attestable-only, not batteriable.
+   - **"Attribute or detect?"** A command that *detects* a condition (does X exist?) is
+     not the same as one that *attributes* it (did THIS change cause X?). Don't let a
+     detect-line stand in for an attribution claim.
+   - **Topology-vs-content, stated in the line.** Each battery line carries its own
+     "does NOT verify" scope (already required above); on top of that, reserve the word
+     **"functional"** for a check that actually exercises behavior — a `curl 200` or an
+     `ls` is a topology check, not a functional one. And give **one trigger per pending
+     action**, not a blanket "all clear" gate that releases several actions at once.
    - **Inherited-unverified claims carry a generation counter:** mark each as
      `relayed unverified ×N`. **The counter travels with the claim, durably:**
      whenever the claim is written into any durable store — this body, a memory
