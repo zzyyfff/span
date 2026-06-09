@@ -103,7 +103,8 @@ above are the inventory; these annotate how a given fact must be handled.
 - **Dormancy / staleness clock.** When a fact is inherited from a prior handoff, carry
   the **age of that handoff**. Older than a few days, an inherited load-bearing claim is
   default-suspect — probe it this session rather than relay it (a 21-day-dormant
-  inherited claim had silently rotted; failure mode 21).
+  inherited claim had silently rotted). This is the **age** axis — distinct from the
+  relay-count axis of failure mode 21 (a claim can rot by sitting, not only by relaying).
 - **Concurrency / other live agents.** When other sessions may be active in the same
   project/worktree, note it — it bears on shared-gate ownership (failure mode 26) and on
   whether a filename or state file can collide. Absence of concurrency is itself a fact
