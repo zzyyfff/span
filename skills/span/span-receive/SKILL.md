@@ -60,28 +60,29 @@ evidence under it and a freshness source — or an explicit "inherited, not re-c
      this is the age axis, distinct from the relay-count axis).
 
 *Output: fill this **evidence skeleton** — a fixed shape so the evidence is supplied, not
-narrated. A prose "I verified everything matched" does not satisfy it; the cells do.*
+narrated. A prose "I verified everything matched" does not satisfy it; the rows do.*
 
 ```
-Battery:   | command | result (actual output) | expected | match? | does-NOT-verify |
-Artifacts: | path | quoted line | freshness (when/by whom) |
+| claim | evidence class | evidence | does-NOT-verify |
 ```
-- **Absence is evidence, with provenance.** When the signal IS an empty result (exit 0, zero
-  rows, a 404 you expected), record the command AND its exit/row count — "the absence is the
-  evidence" only if you show the absence. An empty cell is not an absence claim; the
-  command-that-returned-empty is.
-- **Inherited row.** A claim you did NOT check this session goes in its own row marked
-  `inherited @ <source>, <date>` — never blended into a "match?" cell as if re-run.
-- **Attested-negative (transcript-only).** A claim whose only evidence is "the user said so
-  earlier" / "the transcript shows it" is its own bucket — true, but attested, not
-  re-derived. Mark it so; do not promote it to a defended row.
+- **`evidence class`** is exactly one of: **defended** (a command run or file opened THIS
+  session — the cell holds the command→result, or path + quoted line + freshness), **inherited**
+  (`<source>, <date>`, not re-checked this session), **attested** (its only support is "the
+  user/transcript said so" — see below), or **absence** (the signal IS an empty result). One
+  class per row; never fold an inherited or attested claim into a defended row.
+- **Raw output with pipes or newlines** goes in a fenced block under the table; the row's
+  evidence cell points to it ("see block A"). Don't cram multiline output into a cell.
+- **Absence needs its command, not a blank cell.** "No X exists" is defended only by the
+  command-that-returned-empty WITH its exit code / row count (`… | wc -l` → `0`). A blank cell
+  is not an absence claim.
+- **"Attested" is defended-that-it-was-*said*, not that it's *true*.** A transcript read this
+  session is real evidence the statement was made — quote it — but says nothing about whether
+  the statement holds. An attested row's *truth* stays **unverified** until separately checked;
+  never let "the user said so" stand in for verifying the underlying fact.
 - **Instrument-faithfulness.** Embedded output can faithfully copy a *lying instrument* (a
   true, defended count that was itself a 3× undercount). For any count, name the **arithmetic
   basis** — which command over which set — not just the number; a faithful copy of a wrong
   instrument is still wrong (failure mode 24).
-
-A clean table does NOT license skipping the canonical-doc opens (it checks topology, not
-content).
 
 ## Step 2: Honor READ FIRST + surface suggested skills
 
@@ -124,8 +125,10 @@ A few report-layer rules these sections depend on:
 - **Name the memory hole; never fill it.** When the user references a decision/grant/event
   that no store recorded ("like we agreed", "the fix you did earlier"), that reference IS the
   hole-detector — treat it as gold, not as a cue to reconstruct. Say "I don't have that
-  recorded" and, if the body carries a `SENDER TRANSCRIPT:` breadcrumb, offer to look it up
-  (Wave-3 capability) rather than confabulate a plausible account (failure mode 22).
+  recorded." If the body carries a `SENDER TRANSCRIPT:` breadcrumb, you can `grep` that file
+  (or hand a sub-agent the verified path) for the reference instead of confabulating — a manual
+  lookup works today; Wave 3 only formalizes it. Confabulating a plausible account is failure
+  mode 22.
 - **Surface a project mismatch loudly.** If the handoff body is about a *different* project
   than the folder you're sitting in (cross-project handoff), say so in the first lines — a
   receiver who silently assumes "this folder = this handoff" orients against the wrong tree.
@@ -222,7 +225,9 @@ Then proceed to the work — starting with the immediate next action from step 3
 
 - Do not skip or compress steps 1–4 because the user said to go fast.
 - Do not treat a matching verification battery as content verification.
-- Do not claim harness-injected files were "consulted this session."
+- Do not claim harness-injected files were "consulted this session" *when you only received
+  them via projection* — but if READ FIRST had you actually open one (a real Read), report that
+  read in Layer B (see step 3). The rule is against claiming a read that didn't happen.
 - Do not relay an inherited "verified" as current without re-running it or flagging it.
 - Do not hand sub-agents unverified paths.
 - Do not write feedback files in user mode.

@@ -152,14 +152,12 @@ for gaming patterns.
      line").
    - **Pin asserted line numbers** with a `grep -n` battery line — bare line-number
      claims go stale silently when a file is regenerated.
-   - **Watch empty-pipe exit codes.** A piped probe whose last stage is `| tail` or
-     `grep -vi` exits 0 (or 1) on *empty input*, so a `... || echo MISSING` fallback
-     never fires and the receiver reads a blank as a pass. Test the real value, or
-     `wc -l`/`-c` the result and assert the count.
-   - **Ranges and `file`, not memorized scalars.** "expect ~26 rows" or `file X`
-     survives a small drift; a hard-coded count breaks on the next legit change and
-     trains the receiver to ignore the mismatch. State the **tolerance AND its basis**
-     ("expect 5 skill files — the shipped surface").
+   - **Empty-input exit codes can hide a blank pass.** `tail`/`head`/`cat`/`jq` exit **0**
+     on empty input, so `cmd | tail … || echo MISSING` never fires and a blank reads as a
+     pass. (`grep` is the opposite — it exits **1** on no match, so `||` *does* fire; know
+     which you have.) And don't paper over it with `| wc -l` alone — a pipeline's status is
+     the LAST stage's, so `failing-cmd | wc -l` still exits 0; assert the actual value or set
+     `pipefail`.
    - **One consent-cheap probe per load-bearing claim.** The receiver runs the battery
      under its own permissions — a probe that needs a prod read or a destructive flag
      gets *denied* for them, leaving the claim unchecked. Prefer a read the receiver can
@@ -167,11 +165,10 @@ for gaming patterns.
    - **"Attribute or detect?"** A command that *detects* a condition (does X exist?) is
      not the same as one that *attributes* it (did THIS change cause X?). Don't let a
      detect-line stand in for an attribution claim.
-   - **Topology-vs-content, stated in the line.** Each battery line carries its own
-     "does NOT verify" scope (already required above); on top of that, reserve the word
-     **"functional"** for a check that actually exercises behavior — a `curl 200` or an
-     `ls` is a topology check, not a functional one. And give **one trigger per pending
-     action**, not a blanket "all clear" gate that releases several actions at once.
+   - **Reserve "functional" for behavior; one trigger per action.** A `curl 200` or an `ls`
+     is a *topology* check — call it "functional" only if it exercises real behavior. And give
+     **one trigger per pending action**, not a blanket "all clear" gate that releases several
+     at once.
    - **Inherited-unverified claims carry a generation counter:** mark each as
      `relayed unverified ×N`. **The counter travels with the claim, durably:**
      whenever the claim is written into any durable store — this body, a memory

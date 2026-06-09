@@ -7,12 +7,13 @@ a shape the receiver fills. Net additions weigh against span's per-run cost; tha
 settled in the cycle's final efficiency-evaluation phase, not per-feature.
 
 ### Added — `span-receive`
-- **T1 — evidence skeleton (step 1).** The verification output is now a fixed table shape
-  (command | actual result | expected | match? | does-NOT-verify; artifacts: path | quote |
-  freshness) so evidence is supplied, not narrated. Names the gaps 0.3.0 left: **absence-as-
-  evidence** (show the command that returned empty, not a blank cell), an **inherited** row,
-  an **attested-negative (transcript-only)** bucket, and an **instrument-faithfulness** note
-  (name the arithmetic basis — a faithful copy of a lying instrument is still wrong, mode 24).
+- **T1 — evidence skeleton (step 1).** The verification output is now a fixed, claim-centric
+  table (claim | evidence class | evidence | does-NOT-verify) so evidence is supplied, not
+  narrated. `evidence class` ∈ **defended / inherited / attested / absence**. Names the gaps
+  0.3.0 left: **absence-as-evidence** (the command that returned empty WITH its count, not a
+  blank cell), the **inherited** class, the **attested** class (defended-that-it-was-*said*,
+  not that it's *true* — truth stays unverified until checked), and an **instrument-faithfulness**
+  note (name the arithmetic basis — a faithful copy of a lying instrument is still wrong, mode 24).
 - **T7 — generation-counter gaps (step 1).** A *third* verify outcome — "evidence reshaped the
   claim" (record the reshaped claim, not the original ✓'d); "×1 is not due diligence"; and a
   **dormancy probe** (age axis — probe load-bearing inherited claims when the prior handoff is
@@ -24,11 +25,11 @@ settled in the cycle's final efficiency-evaluation phase, not per-feature.
   the human in plain language by default (the body stays technical).
 
 ### Added — `span-start`
-- **T2 / T3 — battery-authoring rules (step 1).** Empty-pipe exit-code trap (`| tail`/`grep -vi`
-  exit 0 on empty → fallback never fires); ranges + `file` over memorized scalars (state
-  tolerance AND basis); one **consent-cheap** probe per load-bearing claim (the receiver runs it
-  under its own permissions); "attribute vs detect?"; reserve "functional" for behavior-exercising
-  checks; one trigger per pending action, not a blanket gate.
+- **T2 / T3 — battery-authoring rules (step 1).** Empty-input exit-code trap (`tail`/`head`/`jq`
+  exit 0 on empty → `|| MISSING` never fires; `grep` exits 1, the opposite; `| wc -l` masks
+  upstream failure — assert the value or set `pipefail`); one **consent-cheap** probe per
+  load-bearing claim (the receiver runs it under its own permissions); "attribute vs detect?";
+  reserve "functional" for behavior-exercising checks; one trigger per pending action.
 
 ## Unreleased — Wave 2 (part 1): reference-file refactor (review cycle 2)
 
