@@ -101,7 +101,8 @@ consent:
 - **`source_ref`** ties the grant to the transcript (capability #1) — the ledger entry is
   auditable, not asserted.
 - Integrates with the harness's existing **name-the-artifact** standard: `grant` must name the
-  artifact, mirroring the destructive-action classifier and the T8 hook.
+  artifact, mirroring the destructive-action classifier and T8's ask-permission rule for global
+  config (a grant is named per-edit, not standing).
 
 ### Open questions
 - Where does it live — a section of the handoff body, or its own `consent-ledger.md`? *Lean:

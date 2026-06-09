@@ -16,6 +16,19 @@
   the `SENDER TRANSCRIPT` breadcrumb makes `tools/span-cost.py`'s recovered model a direct
   audit; for feedback files the transcript link is indirect (date + source token).
 
+## Unreleased — T8 redesign: ask-permission, not always-block (review cycle 2)
+
+### Changed
+- **T8 governance reframed from an always-block hook to ask-permission per edit** (CEO,
+  2026-06-09). The Wave-1 design — an always-on `PreToolUse` hook hard-blocking every agent
+  edit to `~/.claude/CLAUDE.md` with an env-var override — was rejected: edits to global config
+  are sometimes correct, a hook can only allow/deny (never *ask*), and blocking-by-default
+  inverts the right default. The defense is now: the agent **asks permission per edit** (naming
+  the file, via `AskUserQuestion`); the harness gate already prevents silent global edits. The
+  hook is **not installed**; `docs/wave1-t8-governance-lock.md` rewritten; the rejected script
+  lives in git history (PR #10). The global "Complete-then-ask" section was removed from
+  `~/.claude/CLAUDE.md` (with explicit per-edit permission), completing the governance relocation.
+
 ## Unreleased — Wave 2 (part 2): evidence-invariant SKILL additions (review cycle 2)
 
 The structural-enforcement half of Wave 2 — turning "embed evidence" from an instruction into
