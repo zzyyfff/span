@@ -128,6 +128,15 @@ for gaming patterns.
    **`CANONICAL: <absolute path>`** line naming the canonical authority doc the
    receiver must open — naming it only implicitly ("rationale in X") leaves a
    pressured receiver room to argue no canonical doc was named.
+   - **The body's title line (the `#` heading, above READ FIRST) names the writer:
+     exact model ID + harness + date** (e.g.
+     `# span handoff — 2026-06-09 (sender: claude-fable-5 via Claude Code)`). WHAT
+     wrote a handoff is provenance of the same rank as when — model-tier is a span
+     design axis, and receivers/audits calibrate trust against it. Self-reported
+     from your own system context; if your context does not expose a model ID, write
+     `sender model: unknown — not exposed in context` rather than guessing. The
+     `SENDER TRANSCRIPT` breadcrumb (step 1.9) makes this directly cross-checkable:
+     `tools/span-cost.py` recovers the true model from that transcript.
 7. Include a **DECIDED / UNDECIDED split** with rationale, a **what-NOT-to-do** section
    (negative knowledge is half the value), and a **verification-command battery**
    (3–8 shell commands: `git log -1`, `git worktree list`, computed counts like
@@ -343,6 +352,15 @@ runs apart.
   _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
   echo "Span build: $(git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date')"
   ```
+- **Writer stamp (mandatory, next line after the build stamp):** name the model
+  writing this file — exact model ID + harness (e.g.
+  `Writer: claude-fable-5 via Claude Code`). Which BUILD ran and WHAT model ran it
+  are both load-bearing for the research corpus (model-tier is a span design axis).
+  Self-reported; never guess — if your context exposes no model ID, write
+  `Writer: unknown — model not exposed in context`. The cross-check is the session
+  transcript (`tools/span-cost.py` recovers the true model per run); for feedback
+  files the link back to a transcript is by date + source token, so an honest stamp
+  is the primary record, the transcript the audit trail.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after the first write — audit findings against the feedback itself, corrections

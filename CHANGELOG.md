@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — writer-model provenance stamp
+
+### Added
+- **Writer stamp (mandatory) on every handoff body and feedback file** (CEO, 2026-06-09):
+  the writing agent names its exact model ID + harness — in the handoff body's **title line**
+  (`sender: claude-fable-5 via Claude Code`) and as the line after every feedback file's
+  build stamp (`Writer: claude-fable-5 via Claude Code`); receivers add a fixed
+  `Sender model:` line echoing the body's stamp (or `unstamped (pre-0.4.0 body)`). WHAT
+  wrote an artifact is provenance of the same rank as which build wrote it: model-tier is
+  now a span design axis (weaker models may need heavier guardrails for the same safety),
+  and the research corpus needs writer identity to calibrate against. Self-reported by
+  design — the harness exposes no model env var; the explicit unknown form
+  (`unknown — not exposed in context`) replaces guessing. Cross-check: for handoff bodies
+  the `SENDER TRANSCRIPT` breadcrumb makes `tools/span-cost.py`'s recovered model a direct
+  audit; for feedback files the transcript link is indirect (date + source token).
+
 ## Unreleased — T8 redesign: ask-permission, not always-block (review cycle 2)
 
 ### Changed
