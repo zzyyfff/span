@@ -1,6 +1,37 @@
 # Changelog
 
-## Unreleased — writer-model provenance stamp
+## 0.4.0 — 2026-06-09 — review cycle 2 · measurement layer part 1 · release-model change
+
+Everything from review cycle 2 (Waves 1–2 + the Wave-3 designs + the T8 redesign), the
+writer-model provenance stamp, the first piece of the measurement layer, and a change to
+how span is released locally. Sections below are the cycle's individual change sets.
+
+### Added — measurement layer part 1 (PR #15)
+- **`tools/span-cost.py`** — read-only transcript→cost parser: per-run wall-clock split
+  into unattended / user-idle / suspect-gap, per-step phase timing from span-start state
+  marks (failed marks excluded via tool_result errors), token usage deduplicated by API
+  requestId, tool histogram, per-model API-call split (the model-tier axis), `--scan` +
+  deduplicated `--append-history`. Codex adversarial review: 12 findings, 9 fixed,
+  3 documented as stated semantics. First dataset (41 runs · 8 projects · 3 models):
+  span-start median 16.0 min unattended; span-receive median 3.8 min; the dual-seam audit
+  is a median 41% of span-start unattended time.
+
+### Changed — local release model (decided at this release)
+- **Live install now points at a tag-pinned release worktree** (`span-release`, detached at
+  the release tag), not the development working tree. The old symlink-to-working-tree
+  install meant every checked-out dev branch was instantly live in every project (observed
+  in dogfooding: a feedback file recorded the leak the day before it was caught —
+  under-escalated, which itself argues for the near-miss log). Merging to main no longer
+  ships anything; `git checkout v<X.Y.Z>` in the release worktree is the explicit,
+  reversible release act. README install section rewritten accordingly.
+
+### Added — docs
+- `docs/cycle2-research-findings.md` — the 22-discipline cross-discipline research digest
+  that re-founded the efficiency eval (7 convergences, decision framework, anti-patterns).
+- `docs/cycle2-final-eval.md` — the original line-count eval, preserved under its
+  SUPERSEDED/ADVISORY banner as the record of what was re-founded away.
+
+### writer-model provenance stamp
 
 ### Added
 - **Writer stamp (mandatory) on every handoff body and feedback file** (CEO, 2026-06-09):
@@ -16,7 +47,7 @@
   the `SENDER TRANSCRIPT` breadcrumb makes `tools/span-cost.py`'s recovered model a direct
   audit; for feedback files the transcript link is indirect (date + source token).
 
-## Unreleased — T8 redesign: ask-permission, not always-block (review cycle 2)
+### T8 redesign: ask-permission, not always-block (review cycle 2)
 
 ### Changed
 - **T8 governance reframed from an always-block hook to ask-permission per edit** (CEO,
@@ -29,7 +60,7 @@
   lives in git history (PR #10). The global "Complete-then-ask" section was removed from
   `~/.claude/CLAUDE.md` (with explicit per-edit permission), completing the governance relocation.
 
-## Unreleased — Wave 2 (part 2): evidence-invariant SKILL additions (review cycle 2)
+### Wave 2 (part 2): evidence-invariant SKILL additions (review cycle 2)
 
 The structural-enforcement half of Wave 2 — turning "embed evidence" from an instruction into
 a shape the receiver fills. Net additions weigh against span's per-run cost; that tradeoff is
@@ -60,7 +91,7 @@ settled in the cycle's final efficiency-evaluation phase, not per-feature.
   load-bearing claim (the receiver runs it under its own permissions); "attribute vs detect?";
   reserve "functional" for behavior-exercising checks; one trigger per pending action.
 
-## Unreleased — Wave 2 (part 1): reference-file refactor (review cycle 2)
+### Wave 2 (part 1): reference-file refactor (review cycle 2)
 
 Structural refactor of the three shipped reference files span reads at runtime — making the
 taxonomy honest about how completely each mode is defended, and capturing the failure modes
@@ -89,7 +120,7 @@ CEO visibility.)
   (faithful evidence from a lying instrument), **25 feedback-file stale-top**, **26 shared-worktree
   gate ownership**.
 
-## Unreleased — Wave 1: keystone + safety (review cycle 2)
+### Wave 1: keystone + safety (review cycle 2)
 
 First wave of review cycle 2 (the approved tiered roadmap). Thesis of the cycle:
 instructions have saturated — the gain now is **structural enforcement (guardrails, not
