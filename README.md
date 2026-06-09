@@ -18,15 +18,32 @@ skills/span/
 
 ## Install
 
-Standard skill install — group dir plus per-skill links (mirrors the gstack layout).
-Run from this repo's root:
+**Install from a tag-pinned release worktree, not the development working tree.** A
+symlink into a dev checkout makes whatever branch is checked out instantly live in every
+project on the machine (we learned this the observed-leak way — see CHANGELOG 0.4.0).
+The release worktree decouples them: merging is not shipping; checking out a release tag is.
+
+From this repo's root:
 
 ```bash
+# one-time: a second checkout of this repo, pinned (detached) to the release tag
+git worktree add --detach ../span-release v0.4.0
+
+# skill links point at the RELEASE worktree
 mkdir -p ~/.claude/skills/span-start ~/.claude/skills/span-receive
-ln -s "$(pwd)/skills/span" ~/.claude/skills/span
+ln -s "$(cd ../span-release && pwd)/skills/span" ~/.claude/skills/span
 ln -s ~/.claude/skills/span/span-start/SKILL.md ~/.claude/skills/span-start/SKILL.md
 ln -s ~/.claude/skills/span/span-receive/SKILL.md ~/.claude/skills/span-receive/SKILL.md
 ```
+
+Upgrading to a new release (the explicit release act — also the rollback mechanism):
+
+```bash
+git -C ../span-release fetch --tags && git -C ../span-release checkout v<X.Y.Z>
+```
+
+Dev sessions in the main checkout can sit on any branch with zero effect on live
+behavior. (A plain clone pinned to a tag works the same if you don't want worktrees.)
 
 Register the Stop gate in `~/.claude/settings.json` — merge this into the top-level
 `"hooks"` object (create it if absent):
@@ -48,11 +65,12 @@ Register the Stop gate in `~/.claude/settings.json` — merge this into the top-
 }
 ```
 
-Verify both halves:
+Verify all three: links, hook, and that live really is the release:
 
 ```bash
 ls -l ~/.claude/skills/span/span-start/SKILL.md   # resolves through the symlink
 python3 -c "import json,os; h=json.load(open(os.path.expanduser('~/.claude/settings.json')))['hooks']; print('Stop gate registered:', any('span-stop-gate' in str(e) for e in h.get('Stop', [])))"
+git -C "$(readlink -f ~/.claude/skills/span)" describe --tags   # expect the release tag
 ```
 
 No CLI, no PATH changes, no accumulating folders in your projects.
