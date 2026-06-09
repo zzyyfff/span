@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased — Wave 2 (part 1): reference-file refactor (review cycle 2)
+
+Structural refactor of the three shipped reference files span reads at runtime — making the
+taxonomy honest about how completely each mode is defended, and capturing the failure modes
+this cycle surfaced. (The heavier Wave 2 piece — the SKILL-level evidence-invariant
+step-additions — is intentionally separate, since it changes span's per-run weight and wants
+CEO visibility.)
+
+### Changed
+- **`handoff-failure-modes.md`:** rows are now **numbered** (1–26), so the routing-guidance
+  footer references (`modes 1, 3, 21…`) resolve. Added a **Provenance** column (corpus `#N` /
+  `dogfood` / `audit-derived`) and a **Status** column (**defended / partial / open**) — a
+  uniform "defended" hid that several modes are only partially covered (e.g. silent-receive's
+  cross-worktree case is issue #9; the convention-in-no-store case is inherently hard). Added a
+  `cmd-1`/`cmd-3` legend.
+- **`handoff-fact-inventory.md`:** added three **fields** (not categories — the 15 stand):
+  **consent/authorization grade** (authorship + world-vs-instance-fact + scope + consumed),
+  **dormancy/staleness clock** (age-of-prior-handoff → probe inherited claims past a few days),
+  **concurrency/other-live-agents**.
+- **`handoff-action-ledger-template.md`:** added a **time axis** to the Tool-calls table (a
+  check's freshness decays) and a **fifth bucket — synthesized/derived** (a conclusion combining
+  several facts, traceable to no single tool call; was previously forced into a wrong bucket).
+
+### Added — new taxonomy entries (observed this cycle)
+- **22 narrative-substitution / confabulation-to-fill-holes**, **23 world-vs-instance-fact
+  flattening** (a mechanical block recorded as the consent state), **24 instrument-unfaithfulness**
+  (faithful evidence from a lying instrument), **25 feedback-file stale-top**, **26 shared-worktree
+  gate ownership**.
+
 ## Unreleased — Wave 1: keystone + safety (review cycle 2)
 
 First wave of review cycle 2 (the approved tiered roadmap). Thesis of the cycle:
