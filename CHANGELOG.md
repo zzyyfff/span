@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased — Wave 1: keystone + safety (review cycle 2)
+
+First wave of review cycle 2 (the approved tiered roadmap). Thesis of the cycle:
+instructions have saturated — the gain now is **structural enforcement (guardrails, not
+judgment)**. Raw dev-feedback stays local; decisions in `docs/PLAN.md` and
+`docs/wave1-t8-governance-lock.md`.
+
+> **Versioning + queue archival left to the CEO at merge.** Per the plan each wave is one
+> minor bump and "reviewed feedback is archived before any bump," but the `c77a8b0` cycle-2
+> feedback set is also referenced by Waves 2–3, so the right moment to archive it (and the
+> bump number) is a lifecycle call the autonomous build deliberately did not make. 1f
+> already archived the **cycle-1** set (`a79f41c` + pre-stamp → `dev-feedback/reviewed/`).
+
+### Changed — the keystone (one step-5 rewrite closes three live findings)
+- **`span-start` step 5 rewritten "seal first, then ask."** Finalize now persists every
+  artifact, marks the step (releasing the Stop gate), and declares the handoff **sealed and
+  ready** in one unhedged line **before** any optional question — closing the
+  `/clear`-before-seal window where a closing message mentioning `/clear` invited an early,
+  lossy clear. The optional close is now **plain text and non-blocking** ("you can `/clear`
+  without answering"), split into a both-modes conventions line and a dev-only span-experience
+  line — never `AskUserQuestion`. (Folds in issue #8: finalize questions optional +
+  non-blocking + plain-text.)
+- **Routing scoped away from global config.** The old step-5 instruction to "route anything
+  surfaced to global `CLAUDE.md`" — the root of the 2026-06-06 governance breach — is replaced:
+  a project convention goes to *that project's* store at the user's direction; span feedback
+  goes to `dev-feedback/`; **global `~/.claude/CLAUDE.md` is never auto-written** (a
+  cross-project global edit requires the user to name that file themselves).
+- **`span-receive` step 5** mirrors the optional + non-blocking + plain-text principle: any
+  closing question to the user is plain text, never gates "proceeding to the work," and an
+  autonomous/away handoff proceeds on evidence.
+
+### Added — safety
+- **T8 governance lock (built, not armed): `block-global-claudemd-edit.sh`** — a `PreToolUse`
+  hook that mechanically blocks agent writes to the **global** `~/.claude/CLAUDE.md` (user-only
+  env-var override). CEO decision: **always-on (every project)**, narrowed to that one file.
+  Shipped as a ready-to-install artifact in `docs/wave1-t8-governance-lock.md`; the CEO arms
+  it (claude-toolkit + `~/.claude/settings.json`) at merge.
+- **Transcript breadcrumb (Wave-1 foundation).** `span-start` now records this session's own
+  transcript path (`SENDER TRANSCRIPT:`) in the handoff body, grep-verified, so a future
+  receiver can look up the original conversation instead of confabulating. On-demand lookup +
+  the sender tail-sweep remain Wave 3.
+
+### Changed — de-stale & dual-seam hardening
+- **De-stale widening (`span-start` step 2).** Re-read now also covers the topic memories the
+  session touched, and applies "fix by search, not by memory" — grep every copy of a changed
+  fact (memory body + MEMORY.md pointer line + CLAUDE.md). Warns against gratuitous
+  "current as of" re-dates that dirty the tree.
+- **Codex fence tightened (`span-start` step 3).** The Seam-A prompt now also refuses any path
+  under `~/.claude/projects/` not in the explicit artifact list (cheap insurance; the fence
+  held 7/7 in audits).
+- **Seam symmetry recalibrated.** Docs now state plainly that neither seam is the stronger —
+  they are complementary and day-dependent — so the "weaker" one is never skipped.
+- **Audit/feedback filename collisions fixed.** Audit artifacts carry a
+  `date-project-scope` stamp (project/worktree token) so concurrent same-day runs don't
+  clobber each other; feedback `<source>` must be a distinctive project/worktree token.
+
+### Chore
+- **1f — archived the cycle-1 reviewed feedback** (7 `a79f41c` + 3 pre-stamp/legacy →
+  `dev-feedback/reviewed/`), dropping the live queue toward the cap. Local-only, gitignored.
+
 ## 0.3.0 — 2026-06-05 — first full review cycle: evidence-embedding + efficiency batch
 
 First update produced by a full feedback-review cycle: 6 dev-mode feedback files
