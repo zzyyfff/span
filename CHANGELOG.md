@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased — Wave 2 (part 2): evidence-invariant SKILL additions (review cycle 2)
+
+The structural-enforcement half of Wave 2 — turning "embed evidence" from an instruction into
+a shape the receiver fills. Net additions weigh against span's per-run cost; that tradeoff is
+settled in the cycle's final efficiency-evaluation phase, not per-feature.
+
+### Added — `span-receive`
+- **T1 — evidence skeleton (step 1).** The verification output is now a fixed, claim-centric
+  table (claim | evidence class | evidence | does-NOT-verify) so evidence is supplied, not
+  narrated. `evidence class` ∈ **defended / inherited / attested / absence**. Names the gaps
+  0.3.0 left: **absence-as-evidence** (the command that returned empty WITH its count, not a
+  blank cell), the **inherited** class, the **attested** class (defended-that-it-was-*said*,
+  not that it's *true* — truth stays unverified until checked), and an **instrument-faithfulness**
+  note (name the arithmetic basis — a faithful copy of a lying instrument is still wrong, mode 24).
+- **T7 — generation-counter gaps (step 1).** A *third* verify outcome — "evidence reshaped the
+  claim" (record the reshaped claim, not the original ✓'d); "×1 is not due diligence"; and a
+  **dormancy probe** (age axis — probe load-bearing inherited claims when the prior handoff is
+  more than a few days old, even at ×1).
+- **T13 / T11 / T14 / T9 — report-layer rules (step 3).** Name the memory hole, never fill it
+  (user-references-to-unrecorded-events are the hole-detector → offer the transcript breadcrumb,
+  don't confabulate, mode 22); surface a cross-project handoff↔folder mismatch loudly; Layer A
+  vs READ-FIRST reconciled (a doc you actually opened moves to Layer B for that read); talk to
+  the human in plain language by default (the body stays technical).
+
+### Added — `span-start`
+- **T2 / T3 — battery-authoring rules (step 1).** Empty-input exit-code trap (`tail`/`head`/`jq`
+  exit 0 on empty → `|| MISSING` never fires; `grep` exits 1, the opposite; `| wc -l` masks
+  upstream failure — assert the value or set `pipefail`); one **consent-cheap** probe per
+  load-bearing claim (the receiver runs it under its own permissions); "attribute vs detect?";
+  reserve "functional" for behavior-exercising checks; one trigger per pending action.
+
 ## Unreleased — Wave 2 (part 1): reference-file refactor (review cycle 2)
 
 Structural refactor of the three shipped reference files span reads at runtime — making the
