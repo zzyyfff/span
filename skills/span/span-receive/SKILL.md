@@ -107,7 +107,9 @@ action ledger (format: `~/.claude/skills/span/handoff-action-ledger-template.md`
 
 In chat (always); in dev mode (`SPAN_DEV_FEEDBACK=1`), also to
 `${SPAN_DEV_FEEDBACK_DIR:-$HOME/Developer/tooling/span/dev-feedback}/YYYY-MM-DD-<source>-receiver-feedback.md`
-— written at THIS step, not reconstructed post-hoc. Dev mode is **ambient**: with the
+— written at THIS step, not reconstructed post-hoc. Make `<source>` a **distinctive
+project/worktree token**, not a bare date+role: two same-day runs with a generic source
+collide on one filename and the second clobbers the first. Dev mode is **ambient**: with the
 env var set, feedback collection applies in ANY project you receive a handoff in, not
 just span's own repo — that is by design (contributor machines generate data from
 every run). That directory is git-ignored and
@@ -157,6 +159,12 @@ Cover: which stores carried what; redundancies; staleness found; gaps; the three
 split in practice; inherited "verified" claims you relayed (or refused to); topology
 vs content moments; what you over- or under-trusted; a false-confidence moment; a
 near-miss counterfactual; what surprised you.
+
+**Any optional question you put to the user at the close — orientation gaps you'd like
+filled, a convention to confirm — is plain text and non-blocking** (mirroring span-start
+step 5): never an AskUserQuestion / blocking prompt for a courtesy, and never gate
+"proceeding to the work" on an answer. If the user is away (an autonomous/overnight
+handoff), proceed on the evidence you have and route any later answer as an update.
 
 Then proceed to the work — starting with the immediate next action from step 3.
 

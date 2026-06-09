@@ -11,8 +11,11 @@ facts in the same session.
 
 1. **Enumerate** — walk every category below; list what this session produced in each.
 2. **Route each fact to a durable home.** For each fact decide both:
-   - **Which store?** Project memory, global CLAUDE.md, project CLAUDE.md, GH issues,
-     handoff body, or any project-specific store this project has.
+   - **Which store?** Project memory, project CLAUDE.md, GH issues, handoff body, or any
+     project-specific store this project has — and **global `~/.claude/CLAUDE.md` ONLY
+     when the user names that file in their own words** (it is every project's config; an
+     unconsented write to it is a governance breach — see T8). Never auto-route a fact to
+     the global file because a category hint below mentions it.
    - **Which layer?** Always-loaded (memory pointer, CLAUDE.md) for
      must-know-before-acting facts; deliberate-read (file body, issue body) for
      useful-when-relevant facts. A pointer in the always-loaded layer to a body in the
@@ -49,11 +52,13 @@ facts in the same session.
    severity + status + planned fix. *Typically lives:* issues + a body pointer for the
    urgent ones.
 7. **Philosophy / values / standards.** Principles that govern behavior across tasks.
-   *Typically lives:* global CLAUDE.md (cross-project) or project CLAUDE.md (scoped).
+   *Typically lives:* project CLAUDE.md (scoped); a cross-project principle belongs in
+   global `~/.claude/CLAUDE.md` ONLY when the user names that file — never auto-written.
 8. **User directives / preferences / working style.** How the user wants to be worked
-   with; explicit asks; corrections given. *Typically lives:* global CLAUDE.md +
-   project memory entries (the user's own memory system — NOT span feedback files;
-   span writes no feedback files in user mode).
+   with; explicit asks; corrections given. *Typically lives:* project memory entries
+   (the user's own memory system — NOT span feedback files; span writes no feedback
+   files in user mode); a genuinely cross-project preference goes to global
+   `~/.claude/CLAUDE.md` ONLY when the user names that file — never auto-written.
 9. **Plans — near-term + future.** The immediate next task (resumable cold), the
    roadmap, deferred items and where they're filed. *Typically lives:* handoff body
    (near-term) + issues (roadmap).
@@ -63,7 +68,8 @@ facts in the same session.
     memory so the record is navigable. *Typically lives:* handoff body + memory index.
 12. **Corrections / mistakes + lessons.** Errors made this session and the corrective
     learning — honestly. *Typically lives:* project memory entries (the user's own
-    memory system); global CLAUDE.md for cross-project lessons.
+    memory system); a cross-project lesson goes to global `~/.claude/CLAUDE.md` ONLY when
+    the user names that file — never auto-written.
 13. **Terminology / definitions.** Words with special local meaning. *Typically
     lives:* project CLAUDE.md or project memory.
 14. **Verification status — tested vs assumed.** Confirmed working (live-verified) vs
