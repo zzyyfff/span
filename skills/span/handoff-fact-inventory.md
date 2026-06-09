@@ -83,6 +83,9 @@ facts in the same session.
 
 ## Fields on routed facts (not new store categories)
 
+These are **fields** you attach to a routed fact, not new categories — the 15 categories
+above are the inventory; these annotate how a given fact must be handled.
+
 - **Canonical override + trigger.** When a fact says "X is stale until rewritten,"
   carry which durable source overrides it AND a trigger for when the real fix must
   land (date, condition, or tracked issue). Without a trigger, "deferred" is
@@ -90,6 +93,21 @@ facts in the same session.
 - **Severity / calibration.** When a fact carries stakes the bare decision doesn't
   convey, add severity as a field — the store carries the decision; the field carries
   how much care to bring.
+- **Consent / authorization grade.** When a fact records a *grant* (the user approved a
+  destructive / remote / global action), carry: **who authored it** (user-typed /
+  machine-suggested-then-accepted / option-selected — only user-authored grants
+  authorize high-stakes actions), **world-fact vs instance-fact** (a hook's exit code is
+  an instance-fact and can NEVER stand in for consent — failure mode 23), **scope** (what
+  it does and does NOT cover), and **consumed-or-not**. The grant must name the exact
+  artifact (the harness's name-the-artifact standard). Full typed-ledger form: Wave 3.
+- **Dormancy / staleness clock.** When a fact is inherited from a prior handoff, carry
+  the **age of that handoff**. Older than a few days, an inherited load-bearing claim is
+  default-suspect — probe it this session rather than relay it (a 21-day-dormant
+  inherited claim had silently rotted; failure mode 21).
+- **Concurrency / other live agents.** When other sessions may be active in the same
+  project/worktree, note it — it bears on shared-gate ownership (failure mode 26) and on
+  whether a filename or state file can collide. Absence of concurrency is itself a fact
+  worth stating when a downstream step assumes exclusivity.
 
 ## Final self-check (before allowing the transition)
 
