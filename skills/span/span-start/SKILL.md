@@ -152,6 +152,23 @@ for gaming patterns.
      line").
    - **Pin asserted line numbers** with a `grep -n` battery line — bare line-number
      claims go stale silently when a file is regenerated.
+   - **Empty-input exit codes can hide a blank pass.** `tail`/`head`/`cat`/`jq` exit **0**
+     on empty input, so `cmd | tail … || echo MISSING` never fires and a blank reads as a
+     pass. (`grep` is the opposite — it exits **1** on no match, so `||` *does* fire; know
+     which you have.) And don't paper over it with `| wc -l` alone — a pipeline's status is
+     the LAST stage's, so `failing-cmd | wc -l` still exits 0; assert the actual value or set
+     `pipefail`.
+   - **One consent-cheap probe per load-bearing claim.** The receiver runs the battery
+     under its own permissions — a probe that needs a prod read or a destructive flag
+     gets *denied* for them, leaving the claim unchecked. Prefer a read the receiver can
+     actually run; if none exists, say the claim is attestable-only, not batteriable.
+   - **"Attribute or detect?"** A command that *detects* a condition (does X exist?) is
+     not the same as one that *attributes* it (did THIS change cause X?). Don't let a
+     detect-line stand in for an attribution claim.
+   - **Reserve "functional" for behavior; one trigger per action.** A `curl 200` or an `ls`
+     is a *topology* check — call it "functional" only if it exercises real behavior. And give
+     **one trigger per pending action**, not a blanket "all clear" gate that releases several
+     at once.
    - **Inherited-unverified claims carry a generation counter:** mark each as
      `relayed unverified ×N`. **The counter travels with the claim, durably:**
      whenever the claim is written into any durable store — this body, a memory
