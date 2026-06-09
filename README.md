@@ -67,6 +67,30 @@ Modes: by default span writes **no feedback files** — debriefs and ledgers go 
 
 Gate behavior: the Stop hook tolerates turn ends while a handoff is actively progressing (30-minute grace on step completions, `SPAN_GATE_GRACE_S` to tune, clamped to 0–2h) and blocks every turn end once an incomplete handoff goes quiet past that. Known limitation: within the grace window the harness cannot distinguish a turn end from a real `/clear`/session close, so the gate narrows the abandonment window rather than eliminating it. Escape hatches: `EXIT_WITHOUT_HANDOFF=1` (user-set only) and 48h stale-state cleanup. Runtime state lives in `~/.claude/span-state/`.
 
+## Measurement
+
+`tools/span-cost.py` is the measurement layer's first piece: a **read-only** parser that
+recovers what every past span run cost from the session transcripts the harness already
+writes (`~/.claude/projects/<slug>/<session>.jsonl`). No change to span's runtime behavior;
+nothing to install or arm.
+
+```bash
+# one transcript
+python3 tools/span-cost.py <transcript.jsonl>
+
+# every span run on the machine, appended to a durable history
+python3 tools/span-cost.py --scan ~/.claude/projects \
+  --append-history ~/.claude/span-measurements/history.jsonl
+```
+
+Per run it reports wall-clock split into **unattended / user-idle / suspect-gap** time,
+per-step phase durations (from span-start's state-file marks), tool-call counts, token
+usage deduplicated by API request, and the **model** that ran it (the model-tier axis).
+Wall-clock is the objective; tokens are the stabler run-to-run proxy — read trends, not
+single absolutes. Semantics and known limits are documented at the top of the script;
+the planned near-miss/catch log (which *does* need small span additions) is the layer's
+second piece, not this one.
+
 ## Feedback loop
 
 Span improves at release cadence, not per-user runtime: contributors dogfood, accumulate dev-mode feedback locally (git-ignored, never pushed), and PR **sanitized distillations** into the shipped reference files — distillation is the sanitization boundary. `/span-start` never reads feedback files at runtime.
