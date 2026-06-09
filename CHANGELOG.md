@@ -33,14 +33,18 @@ judgment)**. Raw dev-feedback stays local; decisions in `docs/PLAN.md` and
 
 ### Added — safety
 - **T8 governance lock (built, not armed): `block-global-claudemd-edit.sh`** — a `PreToolUse`
-  hook that mechanically blocks agent writes to the **global** `~/.claude/CLAUDE.md` (user-only
-  env-var override). CEO decision: **always-on (every project)**, narrowed to that one file.
+  hook that blocks agent `Edit`/`Write`/`NotebookEdit` to the **global** `~/.claude/CLAUDE.md`
+  (matched by inode + case-insensitive path; user-only env-var override). It closes the
+  *observed, accidental* breach vector and documents its limits honestly (Bash writes are not
+  intercepted; not self-protecting against a determined agent) — a guardrail, not an
+  adversarial sandbox. CEO decision: **always-on (every project)**, narrowed to that one file.
   Shipped as a ready-to-install artifact in `docs/wave1-t8-governance-lock.md`; the CEO arms
   it (claude-toolkit + `~/.claude/settings.json`) at merge.
 - **Transcript breadcrumb (Wave-1 foundation).** `span-start` now records this session's own
-  transcript path (`SENDER TRANSCRIPT:`) in the handoff body, grep-verified, so a future
-  receiver can look up the original conversation instead of confabulating. On-demand lookup +
-  the sender tail-sweep remain Wave 3.
+  transcript path (`SENDER TRANSCRIPT:`) in the handoff body, identified deterministically by
+  `$CLAUDE_CODE_SESSION_ID` (no newest-file guessing), so a future receiver can look up the
+  original conversation instead of confabulating; writes `unavailable` rather than a guessed
+  path when the session id is absent. On-demand lookup + the sender tail-sweep remain Wave 3.
 
 ### Changed — de-stale & dual-seam hardening
 - **De-stale widening (`span-start` step 2).** Re-read now also covers the topic memories the
@@ -52,9 +56,11 @@ judgment)**. Raw dev-feedback stays local; decisions in `docs/PLAN.md` and
   held 7/7 in audits).
 - **Seam symmetry recalibrated.** Docs now state plainly that neither seam is the stronger —
   they are complementary and day-dependent — so the "weaker" one is never skipped.
-- **Audit/feedback filename collisions fixed.** Audit artifacts carry a
-  `date-project-scope` stamp (project/worktree token) so concurrent same-day runs don't
-  clobber each other; feedback `<source>` must be a distinctive project/worktree token.
+- **Audit/feedback filename collisions reduced.** Audit artifacts carry a
+  `timestamp-project-scope` stamp (`%Y-%m-%dT%H%M%S` + project/worktree token), separating
+  sequential same-day runs and different worktrees/projects; the residual case (two runs in
+  the same worktree within one second) matches the documented same-worktree-concurrency
+  limit. Feedback `<source>` must be a distinctive project/worktree token.
 
 ### Chore
 - **1f — archived the cycle-1 reviewed feedback** (7 `a79f41c` + 3 pre-stamp/legacy →

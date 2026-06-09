@@ -173,17 +173,19 @@ for gaming patterns.
    as a `SENDER TRANSCRIPT:` line in the handoff body, the absolute path to THIS session's
    transcript — so a future receiver can grep the original conversation instead of
    confabulating when the user references a decision the durable stores never captured.
-   Find the current-session JSONL under the project's transcript dir:
+   **Identify the transcript by session ID, not by "newest file"** — the harness exposes
+   `$CLAUDE_CODE_SESSION_ID`, which IS the transcript's basename, so there is no
+   concurrency ambiguity to resolve:
    ```bash
-   _SLUG_DIR="$HOME/.claude/projects/$(pwd | sed 's#/#-#g')"   # slug = cwd with / → -
-   ls -t "$_SLUG_DIR"/*.jsonl 2>/dev/null | head -1            # newest is almost always this session
+   _TX=$(find "$HOME/.claude/projects" -maxdepth 2 -name "$CLAUDE_CODE_SESSION_ID.jsonl" 2>/dev/null | head -1)
+   [ -n "$_TX" ] && echo "SENDER TRANSCRIPT: $_TX" || echo "SENDER TRANSCRIPT: unavailable (\$CLAUDE_CODE_SESSION_ID unset or file not found)"
    ```
-   **Verify it is yours before writing it down** — grep the file for a distinctive
-   user-typed phrase from THIS session; a match confirms the right transcript. *Concurrency
-   caveat:* with two live sessions in the same project the newest-file heuristic can point
-   at the sibling, so the grep-verify is what disambiguates — if it can't be confirmed,
-   write "transcript path unverified" rather than a guessed path. (This step only plants
-   the breadcrumb; on-demand lookup + the sender tail-sweep are Wave 3.)
+   Write the resolved path into the body verbatim. If `$CLAUDE_CODE_SESSION_ID` is unset
+   (older harness) or the file is genuinely absent, write `SENDER TRANSCRIPT: unavailable`
+   with the one-line reason — never a guessed path (a wrong path sends a future sub-agent
+   confabulating, the exact failure this breadcrumb exists to prevent). Do NOT fall back to
+   a `pwd`-derived slug or a newest-file guess. (This step only plants the breadcrumb;
+   on-demand lookup + the sender tail-sweep are Wave 3.)
 
 *Output: a routing table with an evidence column per row (fact → store → layer → why →
 evidence). Mark step 1 complete.*
@@ -264,7 +266,7 @@ catching the same finding — duplicated effort the lanes prevent):
    _SCOPE="<one-word-scope>"                 # e.g. handoff, routing — set it
    _ARTIFACTS="<verified absolute paths>"    # paths you confirmed exist this session
    _PROJ=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")  # project/worktree token
-   _STAMP="$(date +%Y-%m-%d)-$_PROJ-$_SCOPE" # date + project + scope — unique under concurrency
+   _STAMP="$(date +%Y-%m-%dT%H%M%S)-$_PROJ-$_SCOPE"  # timestamp (to the second) + project + scope
    mkdir -p ~/.claude/audits
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
@@ -273,10 +275,13 @@ catching the same finding — duplicated effort the lanes prevent):
      > ~/.claude/audits/$_STAMP-codex.md \
      2> ~/.claude/audits/$_STAMP-codex.stderr.log
    ```
-   The `$_PROJ` token in the filename is load-bearing under concurrency: two runs on the
-   same day (different worktrees, or a span run inside another project) otherwise write
-   the same `date-codex-scope.md` path and the second silently clobbers the first — a
-   collision observed in dogfooding. Keep Seam B's artifact name on the same `$_STAMP`.
+   The timestamp + `$_PROJ` token in the filename are load-bearing: a bare `date-scope`
+   name collided in dogfooding, and `>` silently clobbers. The `T%H%M%S` component
+   separates sequential same-day runs; `$_PROJ` separates worktrees/projects. The one
+   residual case is two runs in the *same* worktree firing within the same second — the
+   same same-worktree-concurrency limit the Stop gate already documents; vanishingly rare
+   in practice. Keep Seam B's artifact name on the same `$_STAMP` so the pair stays
+   together.
    The timeout, the boundary preamble, AND the `</dev/null` are load-bearing — codex
    can stall, it will wander into skill files without the fence, and **without the
    stdin redirect it hangs waiting on input from non-interactive shells**: the
@@ -389,7 +394,7 @@ after-the-fact update.)
 1. **Seal — do these first, in order:**
    a. Confirm every artifact persisted: routing applied, body written, MEMORY.md pointer
       set, both audit files on disk, and the **transcript breadcrumb** recorded in the
-      body (step 1.9).
+      body (step 1.9 — a session-ID-resolved path, or an explicit `unavailable`).
    b. Mark step 5 complete in the state file — **this is what releases the Stop gate.**
    c. Tell the user, in one unambiguous line, that the handoff is **sealed and ready** and
       they can `/clear` (or end the session) whenever they want. Do NOT hedge this line
@@ -412,6 +417,12 @@ after-the-fact update.)
      goes to `dev-feedback/` only — never to any `CLAUDE.md`.
    - **Dev mode only — span experience:** "Anything about this span run worth capturing?"
      → route to `dev-feedback/` only.
+
+   The gate is already released here, so persistence of a post-seal answer is on you, not
+   the gate: if an answer **materially changes a routed fact** (a real convention, a missed
+   risk), re-persist it to its durable store AND, if it changes what the receiver must know,
+   the handoff body — do not let it live only in chat. A throwaway answer needs nothing. In
+   dev mode, also fold it into the feedback file's end-of-experience addendum (step 4).
 
 *The Stop gate releases at 1b — before the optional close. The "sealed, ready to `/clear`"
 line at 1c is the message the user must be able to act on safely without reading further.*

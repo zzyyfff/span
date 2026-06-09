@@ -200,9 +200,17 @@ Each step's task description specifies its evidence-or-abstention requirement.
    - Covers: writing-arc vs maintenance-arc; routing decisions; what fell through; per-pass yield; surprise / near-miss / what-couldn't-receiver-see.
    - **Action-ledger section:** per claim, map to a specific tool call OR label inherited / harness-projected / not-checked (reconstructed from session memory — honest, not mechanical).
    - **Persistence:** chat always; file only in dev mode (see §Feedback & modes). The forcing-function value (#4b/#5/#9) comes from the act of writing, preserved in either mode.
-5. **Finalize.**
-   - One-line CEO ping: "Any unstated conventions to flag — paths to avoid, naming, etc.?" Route surfaced ones to global CLAUDE.md before exiting.
-   - *Output: confirmation all artifacts persisted; ready for `/clear`.*
+5. **Finalize — seal first, then ask** (rewritten in review cycle 2, Wave 1; see
+   `span-start` step 5 for the authority). Seal every artifact, mark the step (releasing
+   the Stop gate), and declare the handoff **sealed and ready** in one unhedged line
+   BEFORE any optional question — closing the `/clear`-before-seal window.
+   - The optional close is **plain-text and non-blocking** (never `AskUserQuestion`):
+     "Any unstated project conventions to flag?" Route a surfaced convention to the store
+     it belongs in — *this project's* CLAUDE.md/memory at the user's direction; **never
+     auto-write global `~/.claude/CLAUDE.md`** (the governance-breach root; a cross-project
+     edit needs the user to name that file — see T8). Span feedback → `dev-feedback/` only.
+   - *Output: the gate released at seal; "sealed, ready for `/clear`" stated unambiguously
+     before the optional close.*
 
 **Stop enforcement** (borrowed from thepushkarp): a Stop hook blocks turn ends once an incomplete handoff goes quiet. Mechanism: `/span-start` step 0 writes a state file (`~/.claude/span-state/<project-slug>.json` — moved OUT of the skill dir in the 0.2.0 fix batch; symlink installs leaked state into the repo working tree. Keyed by project toplevel, since the harness exposes session IDs to hooks but not to skill runtime; concurrent same-worktree sessions share a gate, a documented limitation) marking the handoff in progress; each completed step updates it (refreshing `last_progress`); the hook (`span-stop-gate.sh`, registered as a Stop hook in `~/.claude/settings.json`) blocks while steps 3–5 are incomplete AND the handoff has been quiet past the grace window (30 min default, `SPAN_GATE_GRACE_S`, clamped 0–2h). Override: `EXIT_WITHOUT_HANDOFF=1` (user-set only; there is no retry-N-times bypass). Abandoned state (≥48h old) is cleaned automatically; an actively-blocked session refreshes the file's mtime and can never trip the cleanup.
 
