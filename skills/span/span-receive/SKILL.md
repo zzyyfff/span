@@ -176,6 +176,19 @@ project details); only sanitized distillations reach the shipped files via PR.
   _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
   echo "Span build: $(git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date')"
   ```
+- **Writer stamp (mandatory, next line after the build stamp):** name the model
+  writing this file — exact model ID + harness (e.g.
+  `Writer: claude-fable-5 via Claude Code`). Which BUILD ran and WHAT model ran it
+  are both load-bearing for the research corpus (model-tier is a span design axis).
+  Self-reported; never guess — if your context exposes no model ID, write
+  `Writer: unknown — model not exposed in context`. The cross-check is the session
+  transcript (`tools/span-cost.py` recovers the true model per run); for feedback
+  files the link back to a transcript is by date + source token, so an honest stamp
+  is the primary record, the transcript the audit trail.
+- **Sender-model line (mandatory, after the writer stamp):**
+  `Sender model: <id from the handoff body's title>` — or
+  `Sender model: unstamped (pre-0.4.0 body)` when the body doesn't carry one. A
+  fixed label, so corpus extraction never confuses the sender's model with yours.
 - **Embed the evidence (mandatory):** the file must carry its own proof — the battery
   results table with actual outputs, probe statuses, key quoted lines, before/after
   excerpts of any fix you made. A feedback file that says "I verified X" without the
