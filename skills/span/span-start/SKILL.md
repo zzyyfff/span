@@ -169,14 +169,41 @@ for gaming patterns.
    classifier rejects generic approvals ("routine cleanup sounds good" was rejected
    twice in dogfood #1; "delete the branch from phase one" passed).
 
+9. **Transcript breadcrumb (Wave-1 foundation for receiver transcript-lookup).** Record,
+   as a `SENDER TRANSCRIPT:` line in the handoff body, the absolute path to THIS session's
+   transcript — so a future receiver can grep the original conversation instead of
+   confabulating when the user references a decision the durable stores never captured.
+   **Identify the transcript by session ID, not by "newest file"** — the harness exposes
+   `$CLAUDE_CODE_SESSION_ID`, which IS the transcript's basename, so there is no
+   concurrency ambiguity to resolve:
+   ```bash
+   _TX=$(find "$HOME/.claude/projects" -maxdepth 2 -name "$CLAUDE_CODE_SESSION_ID.jsonl" 2>/dev/null | head -1)
+   [ -n "$_TX" ] && echo "SENDER TRANSCRIPT: $_TX" || echo "SENDER TRANSCRIPT: unavailable (\$CLAUDE_CODE_SESSION_ID unset or file not found)"
+   ```
+   Write the resolved path into the body verbatim. If `$CLAUDE_CODE_SESSION_ID` is unset
+   (older harness) or the file is genuinely absent, write `SENDER TRANSCRIPT: unavailable`
+   with the one-line reason — never a guessed path (a wrong path sends a future sub-agent
+   confabulating, the exact failure this breadcrumb exists to prevent). Do NOT fall back to
+   a `pwd`-derived slug or a newest-file guess. (This step only plants the breadcrumb;
+   on-demand lookup + the sender tail-sweep are Wave 3.)
+
 *Output: a routing table with an evidence column per row (fact → store → layer → why →
 evidence). Mark step 1 complete.*
 
 ## Step 2: De-stale pass + action-induced-staleness check
 
-1. Re-read the docs the receiver will read first: project CLAUDE.md, MEMORY.md, README.
-   READ them — do not assume what a doc is for. An unread README that turns out to be
-   agent-facing is a missed de-stale (dogfood-2 deviation #3).
+1. Re-read the docs the receiver will read first: project CLAUDE.md, MEMORY.md, README,
+   **and every topic memory this session touched** (not just the index — the bodies you
+   edited or that your work invalidated). READ them — do not assume what a doc is for. An
+   unread README that turns out to be agent-facing is a missed de-stale (dogfood-2
+   deviation #3).
+   - **Fix by search, not by memory** (the same rule step 3.4 applies to audit findings):
+     for every fact you changed this session, `grep` for **every** copy of it — the memory
+     body, its **MEMORY.md pointer line**, and any CLAUDE.md mention — and update all of
+     them. A fact fixed in one place and left stale in its pointer line is the common
+     half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
+     actually changed: a gratuitous re-date dirties the tree and can break the clean-tree
+     line in your own verification battery.
 2. **Check MEMORY.md against the harness projection limit.** Executable predicate:
    ```bash
    _MEM="$HOME/.claude/projects/<project-slug>/memory/MEMORY.md"  # resolve the real path
@@ -200,9 +227,14 @@ Mark step 2 complete.*
 ## Step 3: Refresh the authority + dual-seam audit
 
 Both seams are mandatory — they catch different failure classes. The dual seam IS the
-writer/auditor separation. **Run them in parallel:** launch Seam A in the background,
-then run Seam B while codex works — observed cost of sequencing them is pure waiting
-(a background Seam-A pass during live work cost zero wall-clock).
+writer/auditor separation. **Neither is the stronger seam:** they are complementary and
+day-dependent — codex has decisively won some audited runs, the fresh-context sub-agent
+others. Ranking them is itself a hazard, because it invites skipping the one judged
+"weaker," which is exactly the gap the dual seam exists to close. Their lanes (below)
+split the *mechanical* work; neither semantic perspective is the backup of the other.
+**Run them in parallel:** launch Seam A in the background, then run Seam B while codex
+works — observed cost of sequencing them is pure waiting (a background Seam-A pass during
+live work cost zero wall-clock).
 
 Each seam has a declared lane (first observed seam overlap was both reviewers
 catching the same finding — duplicated effort the lanes prevent):
@@ -233,14 +265,23 @@ catching the same finding — duplicated effort the lanes prevent):
    ```bash
    _SCOPE="<one-word-scope>"                 # e.g. handoff, routing — set it
    _ARTIFACTS="<verified absolute paths>"    # paths you confirmed exist this session
+   _PROJ=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")  # project/worktree token
+   _STAMP="$(date +%Y-%m-%dT%H%M%S)-$_PROJ-$_SCOPE"  # timestamp (to the second) + project + scope
    mkdir -p ~/.claude/audits
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
-     "IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
+     "IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
      </dev/null \
-     > ~/.claude/audits/$(date +%Y-%m-%d)-codex-$_SCOPE.md \
-     2> ~/.claude/audits/$(date +%Y-%m-%d)-codex-$_SCOPE.stderr.log
+     > ~/.claude/audits/$_STAMP-codex.md \
+     2> ~/.claude/audits/$_STAMP-codex.stderr.log
    ```
+   The timestamp + `$_PROJ` token in the filename are load-bearing: a bare `date-scope`
+   name collided in dogfooding, and `>` silently clobbers. The `T%H%M%S` component
+   separates sequential same-day runs; `$_PROJ` separates worktrees/projects. The one
+   residual case is two runs in the *same* worktree firing within the same second — the
+   same same-worktree-concurrency limit the Stop gate already documents; vanishingly rare
+   in practice. Keep Seam B's artifact name on the same `$_STAMP` so the pair stays
+   together.
    The timeout, the boundary preamble, AND the `</dev/null` are load-bearing — codex
    can stall, it will wander into skill files without the fence, and **without the
    stdin redirect it hangs waiting on input from non-interactive shells**: the
@@ -255,7 +296,8 @@ catching the same finding — duplicated effort the lanes prevent):
    general-purpose) — it MUST be able to run the battery and the live checks its lane
    owns (`git`, `gh`). Hand sub-agents verified paths or don't delegate — a sub-agent
    given a bad path confabulates a confident wrong story.
-   Persist its findings to `~/.claude/audits/<date>-subagent-<scope>.md`.
+   Persist its findings to `~/.claude/audits/$_STAMP-subagent.md` (same
+   `date-project-scope` stamp as Seam A — so concurrent runs never collide).
 4. Collect Seam A (verify non-empty), then apply findings in place. **Fix by search,
    not by memory:** when a finding's fact appears in multiple places, grep for every
    copy — a context-by-context fix left a second inverted-fact copy alive in the same
@@ -271,7 +313,11 @@ Mark step 3 complete.*
 Write the debrief in chat (always); in dev mode, also write it to the dev-feedback dir
 as `YYYY-MM-DD-<source>-sender-feedback.md` — at THIS step, not post-hoc after `/clear`
 is already queued. The forcing-function value comes from the act of writing — preserved
-in either mode.
+in either mode. Make `<source>` a **distinctive project/worktree token** (e.g.
+`myproj-evening`, `myproj-models`), not a bare date+role: two runs the same day with a
+generic source collide, and a single-`>` write would clobber the earlier file. When in
+doubt, append a short scope word — the filename is the only thing keeping two same-day
+runs apart.
 
 **Feedback-file requirements (dev mode):**
 - **Build stamp (mandatory, first lines):** name the span build that produced this
@@ -334,18 +380,52 @@ the debrief.
 *Output: debrief + ledger in chat (and dev-feedback file in dev mode); body's READ
 FIRST updated. Mark step 4 complete.*
 
-## Step 5: Finalize
+## Step 5: Finalize — seal first, then ask (in that order)
 
-1. One-line ping to the user: **"Any unstated conventions to flag — paths to avoid,
-   naming, etc.?"** Route anything surfaced to global CLAUDE.md before exiting (so the
-   next codex pass can enforce it — conventions no store holds are the failure class
-   neither seam can catch).
-2. Confirm all artifacts persisted: routing applied, body written, pointer set, audits
-   on disk.
-3. Mark step 5 complete in the state file. Tell the user the handoff is ready and they
-   can `/clear` (or end the session) when ready.
+The order is load-bearing, and it is the whole point of this step. The dangerous window
+is the gap between "handoff looks done" and "handoff is sealed": a closing message that
+mentions `/clear` while the gate is still held invites an early, lossy clear (the `/`
+visually highlights, the user clears, unsaved routing is gone). So reach the sealed state
+BEFORE you ask anything optional, and never present `/clear` as safe before the gate
+releases. (This is span's own complete-then-ask: at a "safe to proceed" moment, finish
+every sealing step you can do yourself FIRST, then ask — routing any answer as an
+after-the-fact update.)
 
-*The Stop gate releases once steps 3–5 are recorded complete.*
+1. **Seal — do these first, in order:**
+   a. Confirm every artifact persisted: routing applied, body written, MEMORY.md pointer
+      set, both audit files on disk, and the **transcript breadcrumb** recorded in the
+      body (step 1.9 — a session-ID-resolved path, or an explicit `unavailable`).
+   b. Mark step 5 complete in the state file — **this is what releases the Stop gate.**
+   c. Tell the user, in one unambiguous line, that the handoff is **sealed and ready** and
+      they can `/clear` (or end the session) whenever they want. Do NOT hedge this line
+      with a pending question — a skimming reader must not be able to mistake "almost
+      sealed, one question pending" for "sealed now" and clear inside the unsafe window.
+
+2. **Then — and only then — the optional close (never blocking, always plain text):**
+   These are courtesy questions, asked *after* the gate is already released. **Never
+   AskUserQuestion, never a blocking prompt** — one plain-text line each, explicitly
+   marked *"optional — you can `/clear` without answering; I'll route any answer as an
+   after-the-fact update."*
+   - **Both modes — conventions:** "Any unstated project conventions to flag — paths to
+     avoid, naming, etc.?" Route an answer to the **right store, scoped to where it
+     belongs:** a convention about *the user's own project* goes to that project's store
+     (its `CLAUDE.md` / memory) at the user's direction. **Never auto-write global
+     `~/.claude/CLAUDE.md`** — that file is every project's config; a cross-project global
+     edit requires the *user* to name that file in their own words (the same
+     name-the-artifact standard the harness uses for destructive actions). An unconsented
+     global write is a governance breach, not a convenience. Feedback about *span itself*
+     goes to `dev-feedback/` only — never to any `CLAUDE.md`.
+   - **Dev mode only — span experience:** "Anything about this span run worth capturing?"
+     → route to `dev-feedback/` only.
+
+   The gate is already released here, so persistence of a post-seal answer is on you, not
+   the gate: if an answer **materially changes a routed fact** (a real convention, a missed
+   risk), re-persist it to its durable store AND, if it changes what the receiver must know,
+   the handoff body — do not let it live only in chat. A throwaway answer needs nothing. In
+   dev mode, also fold it into the feedback file's end-of-experience addendum (step 4).
+
+*The Stop gate releases at 1b — before the optional close. The "sealed, ready to `/clear`"
+line at 1c is the message the user must be able to act on safely without reading further.*
 
 ## What NOT to do
 
