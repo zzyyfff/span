@@ -10,7 +10,7 @@
 
 The revised cycle-3 trigger (≥5 v0.4.0 round trips incl. ≥3 non-span, OR pending build change, OR 2026-06-16 backstop) was exceeded on **every leg**: 24 complete v0.4.0 round trips (23 non-span) — ~5× the count threshold — and the backstop passed **16 days** before this review ran.
 
-That drift is itself a finding: the trigger lived in memory files with nothing executing it. Fix shipped this cycle (§5, C7): a mechanical review-debt check computed from ground truth (unreviewed-file count + days past backstop) inside span itself, so the state is surfaced every run — a memory entry can be missed; a banner in every span run cannot.
+That drift is itself a finding: the trigger lived in memory files with nothing executing it. Fix adopted this cycle and implemented in Wave B (§5, C7 — not yet live until the 0.5.0 release act): a mechanical review-debt check computed from ground truth (unreviewed-file count + days past backstop) inside span itself, so the state is surfaced every run — a memory entry can be missed; a banner in every span run cannot.
 
 ## 2. What the baseline says (defended numbers)
 
