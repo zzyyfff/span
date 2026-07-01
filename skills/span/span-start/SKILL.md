@@ -349,8 +349,13 @@ turns two seams into one seam at double cost:
                                              # [SPAN-META] echo / state file — shells
                                              # don't persist between calls, and a fresh
                                              # mint here would break the correlation id
+   _ROOT="<verified absolute project root>"  # the toplevel you verified this session
    _AUDIT_DIR="$HOME/.claude/audits/$_PROJ/$_RUN"   # per-project, per-run namespace
    mkdir -p "$_AUDIT_DIR"
+   cd "$_ROOT" || exit 1                     # pin cwd — a drifted cwd is the observed
+                                             # wrong-project failure mode; if pwd was
+                                             # showing something unexpected, STOP here
+   { pwd; git branch --show-current 2>/dev/null; echo "root=$_ROOT proj=$_PROJ run=$_RUN"; } > "$_AUDIT_DIR/context.txt"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
      "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
@@ -371,15 +376,25 @@ turns two seams into one seam at double cost:
    shells); stderr stays SEPARATE (a `2>&1` buried ~40 finding lines under ~1,100 hook
    lines). Capture codex output ONLY via the redirect — never re-capture through
    `tail -N` of a terminal buffer (a `tail -80` silently dropped finding #1).
-   **Cost carve-out (mandatory rule):** codex bills the user's ChatGPT quota. If the
-   user has directed that quota (or any resource Seam A burns) be conserved — or codex
-   is unavailable/broken after one foreground retry — do NOT silently skip the seam and
-   do NOT burn the quota anyway. Substitute a **second fresh-context Claude sub-agent**
-   for Seam A, carrying Seam A's lane and rubric, de-correlated from Seam B (different
-   agent type or prompt framing; it must not see Seam B's output), writing to
-   `$_AUDIT_DIR/seamA-substitute.md` under the same commit protocol. Record one
-   deviation line in the debrief and feedback file — `Seam A: substituted (<reason>)` —
-   and offer the user an on-demand codex pass afterward. Substitution keeps two lanes;
+   **Cost carve-out (mandatory rule — substitution, never skipping):** codex bills the
+   user's ChatGPT quota. Exactly two conditions open the carve-out, both with evidence
+   on disk — a bare "codex seemed unavailable" does not qualify, because a
+   self-certified reason string is the lazy path this rule exists to close:
+   - **User directive:** the user has directed that quota (or a resource Seam A burns)
+     be conserved — quote their words (this session, or a recorded standing directive
+     with its source) in the deviation line.
+   - **Mechanical unavailability:** `command -v codex` fails, OR the launch failed and
+     ONE foreground retry also failed — with the retry's exit status and stderr file
+     present in `$_AUDIT_DIR` as the evidence.
+   Then substitute a **second fresh-context Claude sub-agent** for Seam A, carrying
+   Seam A's lane and rubric, de-correlated from Seam B (different agent type or prompt
+   framing; it must not see Seam B's output). Its prompt MUST include the same
+   begin/end contract ("Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' …
+   end it with 'AUDIT-COMPLETE'"), you persist its findings to
+   `$_AUDIT_DIR/seamA-substitute.md.tmp`, and the SAME validation gate below runs with
+   `_ART=seamA-substitute`. Record one deviation line in the debrief and feedback
+   file — `Seam A: substituted (<reason + evidence path or quoted directive>)` — and
+   offer the user an on-demand codex pass afterward. Substitution keeps two lanes;
    silent skipping ships single-seam misses (observed both directions).
 3. **Seam B — same-model fresh-context** (run while Seam A is in flight): spawn a
    sub-agent with **verified absolute paths** to the routing artifacts and no memory
@@ -394,20 +409,30 @@ turns two seams into one seam at double cost:
    the committed file, not the chat return, is the artifact of record).
 4. **Collect by commit protocol — the committed artifact is the ONLY success signal.**
    Exit codes, "completed" notifications, and background-task summaries are all
-   observed liars here (0-byte "exit 0" twice). For Seam A:
+   observed liars here (0-byte "exit 0" twice). The validation GATES the rename — one
+   chained command, so a failed check cannot be talked past (`_ART=codex`, or
+   `_ART=seamA-substitute` when the carve-out ran):
    ```bash
-   grep -c "AUDIT-FOR: $_PROJ $_RUN" "$_AUDIT_DIR/codex.md.tmp"  # ≥1 — proves it answered THIS run's prompt
-   grep -c "AUDIT-COMPLETE" "$_AUDIT_DIR/codex.md.tmp"           # ≥1 — proves the answer reached its end
-   wc -c "$_AUDIT_DIR/codex.md.tmp"                              # non-trivial (>200 bytes)
-   mv "$_AUDIT_DIR/codex.md.tmp" "$_AUDIT_DIR/codex.md"          # commit = atomic rename
+   _ART=codex
+   grep -Fq "AUDIT-FOR: $_PROJ $_RUN" "$_AUDIT_DIR/$_ART.md.tmp" \
+     && tail -5 "$_AUDIT_DIR/$_ART.md.tmp" | grep -Fq "AUDIT-COMPLETE" \
+     && [ "$(wc -c < "$_AUDIT_DIR/$_ART.md.tmp")" -gt 200 ] \
+     && mv -n "$_AUDIT_DIR/$_ART.md.tmp" "$_AUDIT_DIR/$_ART.md" \
+     && echo "SEAM COMMITTED: $_AUDIT_DIR/$_ART.md" \
+     || echo "SEAM NOT COMMITTED: $_ART validation failed — apply the rerun rule"
    ```
-   (Presence-greps, not positional `head`/`tail` checks — reviewer output may carry a
-   preamble or footer; the `$_RUN` token is unforgeable per-run, so presence anywhere
-   is proof enough, and strict positions would false-fail honest runs.)
-   Header mismatch → wrong-project output: discard, rerun foreground once. Missing
-   trailer or trivial size → truncated/stalled run: rerun foreground once, then fall
-   back to the carve-out substitute. Only a **committed** `codex.md` counts as "Seam A
-   ran." Then apply findings in place. **Fix by search, not by memory:** grep the OLD
+   (Header = presence-grep — the `$_RUN` token is unforgeable per-run, and reviewer
+   output may carry a preamble; trailer must sit in the LAST 5 lines — presence-only
+   would pass a run that quoted the instruction early and died. `mv -n` never
+   clobbers: a rerun mints nothing — it writes a fresh `.tmp` in the same run dir,
+   and if the target already exists something upstream double-fired; stop and look.)
+   Header missing → wrong-project or non-compliant output: discard, rerun foreground
+   once. Trailer missing or trivial size → truncated/stalled run: rerun foreground
+   once, then fall back to the carve-out substitute. Only a **committed** artifact
+   counts as "the seam ran." When BOTH seams' artifacts are committed, stamp the run:
+   ```bash
+   date '+%Y-%m-%dT%H:%M:%S%z (%s)' > "$_AUDIT_DIR/COMMITTED"
+   ``` Then apply findings in place. **Fix by search, not by memory:** grep the OLD
    value (the wrong fact itself) across every store touched this session — not just
    the file the finding named; a context-by-context fix left a second inverted-fact
    copy alive in the same doc's index, and an invented time outlived its correction in
@@ -528,8 +553,9 @@ after-the-fact update.)
 
 1. **Seal — do these first, in order:**
    a. Confirm every artifact persisted: routing applied, body written, MEMORY.md pointer
-      set, both audit artifacts **committed** (a lingering `.tmp` in `$_AUDIT_DIR` at
-      seal time means an unfinished seam — resolve it, don't seal past it), and the
+      set, both audit artifacts **committed** and the run-level `$_AUDIT_DIR/COMMITTED`
+      stamp written (a lingering `.tmp` in `$_AUDIT_DIR` at seal time means an
+      unfinished seam — resolve it, don't seal past it), and the
       **transcript breadcrumb** recorded in the body (step 1.9 — a session-ID-resolved
       path, or an explicit `unavailable`).
    a2. Grep every file written this session for writer-tic leaks:

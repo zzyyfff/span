@@ -213,12 +213,15 @@ project details); only sanitized distillations reach the shipped files via PR.
   honored. It can run in the background while follow-on work proceeds (observed cost:
   zero wall-clock). Codex's catch count is span's success metric (PLAN.md); apply its
   findings to the file as corrections, marked as such. **Cost carve-out:** codex bills
-  the user's ChatGPT quota — if the user has directed that quota conserved (or codex is
-  unavailable), substitute a fresh-context Claude sub-agent with the same categorial
-  rubric, or skip with a one-line recorded deviation (`Measurement pass: skipped/
-  substituted (<reason>)`). Never let an optional pass silently burn a protected
-  resource; never let a skip go unrecorded — skips cluster exactly when sessions are
-  busiest, which is how coverage holes hide.
+  the user's ChatGPT quota. If the user has directed that quota conserved (quote their
+  words in the deviation line) or codex is mechanically unavailable (`command -v codex`
+  fails, or a launch + one retry failed with the stderr captured), substitute a
+  fresh-context Claude sub-agent with the same categorial rubric. Skipping outright is
+  allowed ONLY with one of those two evidenced conditions recorded —
+  `Measurement pass: skipped/substituted (<reason + quoted directive or evidence
+  path>)` — never on an unevidenced reason string. Skips cluster exactly when sessions
+  are busiest, which is how coverage holes hide; an unevidenced skip is the lazy path
+  this rule closes.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after — measurement results and dispositions, corrections, post-debrief events.
