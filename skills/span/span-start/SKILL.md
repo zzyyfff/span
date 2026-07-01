@@ -53,7 +53,8 @@ print("STATE:", path)
 EOF
 _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
 echo "[SPAN-META run=$_RUN version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort> tier=full]"
-python3 "$_SRC/../../tools/span-cost.py" --check-triggers 2>/dev/null || true
+_SPAN_ROOT=$(git -C "$_SRC" rev-parse --show-toplevel 2>/dev/null)
+if [ -f "$_SPAN_ROOT/tools/span-cost.py" ]; then python3 "$_SPAN_ROOT/tools/span-cost.py" --check-triggers; else echo "SPAN-REVIEW-DEBT: unavailable (tool not found — copied/partial install)"; fi
 ```
 
 Three things this block now does beyond the gate:
@@ -448,15 +449,18 @@ turns two seams into one seam at double cost:
    grep -Fq "AUDIT-FOR: $_PROJ $_RUN" "$_AUDIT_DIR/$_ART.md.tmp" \
      && tail -5 "$_AUDIT_DIR/$_ART.md.tmp" | grep -Fq "AUDIT-COMPLETE" \
      && [ "$(wc -c < "$_AUDIT_DIR/$_ART.md.tmp")" -gt 200 ] \
-     && mv -n "$_AUDIT_DIR/$_ART.md.tmp" "$_AUDIT_DIR/$_ART.md" \
+     && [ ! -e "$_AUDIT_DIR/$_ART.md" ] \
+     && mv "$_AUDIT_DIR/$_ART.md.tmp" "$_AUDIT_DIR/$_ART.md" \
+     && [ ! -e "$_AUDIT_DIR/$_ART.md.tmp" ] \
      && echo "SEAM COMMITTED: $_AUDIT_DIR/$_ART.md" \
      || echo "SEAM NOT COMMITTED: $_ART validation failed — apply the rerun rule"
    ```
    (Header = presence-grep — the `$_RUN` token is unforgeable per-run, and reviewer
    output may carry a preamble; trailer must sit in the LAST 5 lines — presence-only
-   would pass a run that quoted the instruction early and died. `mv -n` never
-   clobbers: a rerun mints nothing — it writes a fresh `.tmp` in the same run dir,
-   and if the target already exists something upstream double-fired; stop and look.)
+   would pass a run that quoted the instruction early and died. The explicit
+   target-absent preflight + tmp-gone postcheck fail CLOSED: BSD/macOS `mv -n` can
+   exit 0 without moving anything, printing "committed" over an uncommitted artifact.
+   If the target already exists, something upstream double-fired — stop and look.)
    Header missing → wrong-project or non-compliant output: discard, rerun foreground
    once. Trailer missing or trivial size → truncated/stalled run: rerun foreground
    once, then fall back to the carve-out substitute. Only a **committed** artifact
@@ -477,15 +481,20 @@ turns two seams into one seam at double cost:
    your recent fixes (caused-by-fix), not original-write gaps, **or after two re-audit
    rounds** — park any residue as SUSPECT in the debrief instead of polishing forever;
    record each finding's origin.
-   **Log each applied finding at the moment you apply it** — one echo per finding:
+   **Log each applied finding at the moment you apply it** — one echo per finding.
+   Single-quoted (nothing expands — shell variables do NOT survive between tool
+   calls, so `$_RUN` here would silently expand empty), run id pasted literally, and
+   `would=` in plain words with **no `]`, `$`, backtick, or quote characters** (they
+   truncate or mangle the marker; the parser warns on malformed markers, but a
+   mangled marker is lost telemetry):
    ```bash
-   echo "[SPAN-CATCH run=$_RUN seam=A class=<kebab-word> would=<one clause: what a receiver would have hit>]"
+   echo '[SPAN-CATCH run=<pasted-run-id> seam=A class=<kebab-word> would=<plain words: what a receiver would have hit>]'
    ```
    (`seam=A|B`; use `seam=destale` for step-2 catches you noticed were logged nowhere.)
    And when you notice something that ALMOST slipped through — caught late, caught by
    luck, caught by the user rather than a mechanism — log it as a near-miss:
    ```bash
-   echo "[SPAN-NEARMISS run=$_RUN class=<kebab-word> caught_by=<mechanism|user|luck> would=<one clause>]"
+   echo '[SPAN-NEARMISS run=<pasted-run-id> class=<kebab-word> caught_by=<mechanism|user|luck> would=<plain words>]'
    ```
    **Immunity rule (load-bearing for the instrument):** emitting a `[SPAN-NEARMISS]`
    about your own work is *diligence* and is never held against the session that
@@ -521,9 +530,11 @@ runs apart.
   effort: <session reasoning-effort if your context exposes it, else unknown>
   run_id: <run id from step 0>
   severity: <SEV1|SEV2|SEV3>
-  themes: [<codes from the codebook: T1-staleness T2-concurrency T3-evidence T4-time
-           T5-battery-trust T6-consent T7-seamA-fragility T8-cost — plus free
-           "new:<kebab-word>" for anything the codebook lacks>]
+  themes:            # block form, one quoted code per line — flow form ([T1 T2])
+    - "<code>"       # parses as ONE scalar and breaks the census; quote every value.
+    - "<code>"       # codebook v1: T1-staleness T2-concurrency T3-evidence T4-time
+                     # T5-battery-trust T6-consent T7-seamA-fragility T8-cost,
+                     # plus "new:<kebab-word>" for anything the codebook lacks
   near_miss: <true|false — did this run log any [SPAN-NEARMISS]?>
   ---
   ```
@@ -619,30 +630,38 @@ after-the-fact update.)
    a2. Grep every file written this session for writer-tic leaks:
       `grep -l '</content>' <files written>` must return nothing (an observed Write-tool
       tic leaves literal `</content>` wrappers inside created files).
-   a3. **Tracing pass — the direction the audits can't see.** The dual seam vouches
-      (claim → evidence); it structurally cannot detect what you silently OMITTED. Run
-      the opposite direction once: list this session's footprint —
-      `git status --porcelain` + `git diff --name-only <session-start-ref>` where
-      known, the memory dir's files modified today, open tasks — and for each item
-      confirm it is either routed into the handoff or explicitly declared
-      not-needed. An unrouted footprint item is exactly the silent omission the
-      corpus's top theme is made of.
-   a4. **Subsequent-events sweep.** Anything modified AFTER the audits committed is
-      unaudited:
+   a3. **Tracing pass — the direction the audits can't see** (~1 min; bounded). The
+      dual seam vouches (claim → evidence); it structurally cannot detect what you
+      silently OMITTED. Run the opposite direction once, over a BOUNDED set: the
+      files in your step-1 routing table, `git status --porcelain`, and (when cheap
+      to list) the memory dir's files modified today — for each item confirm it is
+      either routed into the handoff or explicitly declared not-needed. Do NOT
+      launch broad filesystem sweeps: if the candidate set exceeds ~20 items, check
+      the routing-table items only and record
+      `TRACING-PARTIAL (<count> candidates, checked <n> — reason)` — a recorded
+      partial beats a hand-waved "checked". An unrouted footprint item is exactly
+      the silent omission the corpus's top theme is made of.
+   a4. **Fixity manifest** — append to the body TWO fenced blocks, both
+      shell-generated, pinning the REFERENCED artifacts (canonical doc, plan files,
+      key memories — not the body itself; its own hash can't live inside it).
+      First `FIXITY-COMMAND` (the runnable line with real absolute paths — the
+      receiver reruns it verbatim), then `FIXITY-EXPECTED` (its output now):
+      ```bash
+      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done
+      ```
+      A receiver-side mismatch means the artifact moved after seal — post-seal drift
+      made noticeable instead of silent.
+   a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
+      the audits committed is unaudited:
       ```bash
       find <stores touched this session> -newer "$_AUDIT_DIR/COMMITTED" -type f 2>/dev/null
       ```
-      For each hit: re-check it (and its battery row) or say in the body why it's
-      fine. Audit-fix commits staling the just-written battery is a known loop — this
-      sweep is its backstop.
-   a5. **Fixity manifest.** Append to the body a shell-generated fenced block pinning
-      the REFERENCED artifacts (canonical doc, plan files, key memories — not the body
-      itself; its own hash can't live inside it):
-      ```bash
-      for f in <referenced files>; do shasum -a 256 "$f" | cut -c1-16; stat -f '%N %z bytes %Sm' "$f"; done
-      ```
-      The receiver re-runs it: a mismatch means the artifact moved after seal —
-      post-seal drift made noticeable instead of silent.
+      The handoff body itself WILL appear (you just appended the fixity manifest) —
+      that one is expected; anything ELSE is the finding: re-check it (and its
+      battery row) or say in the body why it's fine. Audit-fix commits staling the
+      just-written battery is a known loop — this sweep is its backstop. Order is
+      load-bearing: manifest first, sweep last, so no body mutation happens after
+      the sweep that claims to be the backstop.
    a6. **Turnover-timing warn (not a block):** if the tree holds uncommitted changes
       or the ledger has in-flight items, say so in the seal line — "sealed, with N
       uncommitted files / M in-flight items the receiver inherits mid-evolution" — a
