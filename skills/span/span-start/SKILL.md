@@ -40,17 +40,43 @@ SPAN_STATE="${SPAN_STATE_DIR:-$HOME/.claude/span-state}"
 _MODE=$([ "${SPAN_DEV_FEEDBACK:-0}" = "1" ] && echo dev || echo user)
 echo "SPAN_MODE: $_MODE"
 _TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+_RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
 mkdir -p "$SPAN_STATE"
-python3 - "$SPAN_STATE" "$_TOP" <<'EOF'
+python3 - "$SPAN_STATE" "$_TOP" "$_RUN" <<'EOF'
 import datetime, json, os, sys
-state_dir, top = sys.argv[1], sys.argv[2]
+state_dir, top, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
 now = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 path = os.path.join(state_dir, top.replace("/", "-") + ".json")
-json.dump({"started": now, "last_progress": now,
+json.dump({"started": now, "last_progress": now, "run_id": run_id,
            "cwd": top, "steps_complete": [], "blocked_count": 0}, open(path, "w"))
 print("STATE:", path)
 EOF
+_SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
+echo "[SPAN-META run=$_RUN version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort> tier=full]"
+python3 "$_SRC/../../tools/span-cost.py" --check-triggers 2>/dev/null || true
 ```
+
+Three things this block now does beyond the gate:
+- **`$_RUN` is this run's correlation ID** — minted from process entropy, recorded in
+  the state file, reused by step 3's audit namespace and every marker below, and
+  written into the handoff body (step 1) so the receiving session can link to it.
+  Shell state does not persist between tool calls: when a later step needs `$_RUN`,
+  paste the literal value from this step's output (it is also in the state file) —
+  never re-mint, and never re-derive it from a subshell.
+- **`[SPAN-META …]` is a measurement marker** — the transcript parser
+  (`tools/span-cost.py`, schema v2) harvests `[SPAN-META]`, `[SPAN-CATCH]`, and
+  `[SPAN-NEARMISS]` echoes from the run window; the harness timestamps them, which is
+  what makes them fabrication-proof. Replace `<effort>` with the session's
+  reasoning-effort setting ONLY if your context exposes it (an /effort or ultracode
+  notice); otherwise leave `unknown` — never guess.
+- **The `--check-triggers` line is the review-debt governor** — on a maintainer
+  machine it prints `SPAN-REVIEW-DEBT: NOMINAL|CAUTION|EXHAUSTED` with reasons
+  (unreviewed-feedback count, days since last review). On CAUTION or EXHAUSTED,
+  surface the line to the user in chat and carry it into the step-4 debrief; on
+  EXHAUSTED you may not describe the feedback system as "nominal"/"all clear" anywhere
+  this session. Elsewhere it prints NOMINAL or nothing — ignore it. (This cycle's
+  review ran 16 days past its own backstop because the trigger lived only in memory
+  files; a banner computed from the filesystem every run cannot drift like that.)
 
 State lives in `~/.claude/span-state/`, OUTSIDE the skill directory — symlink installs
 previously leaked runtime state into the span repo's working tree (dogfood #1 finding).
@@ -319,7 +345,10 @@ turns two seams into one seam at double cost:
                                              # `git rev-parse` subshell: under concurrent
                                              # sessions that resolved to the WRONG project
                                              # and an audit file was clobbered (observed).
-   _RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+   _RUN="<run id from step 0>"               # PASTE the literal value from step 0's
+                                             # [SPAN-META] echo / state file — shells
+                                             # don't persist between calls, and a fresh
+                                             # mint here would break the correlation id
    _AUDIT_DIR="$HOME/.claude/audits/$_PROJ/$_RUN"   # per-project, per-run namespace
    mkdir -p "$_AUDIT_DIR"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
@@ -329,9 +358,9 @@ turns two seams into one seam at double cost:
      > "$_AUDIT_DIR/codex.md.tmp" \
      2> "$_AUDIT_DIR/codex.stderr.log"
    ```
-   Why each piece is load-bearing: `$_RUN` takes its entropy from **process identity**
-   (`$$` + urandom), never from anything a model chooses or a subshell re-derives, so
-   two runs cannot mint the same name even in the same second; the per-project dir
+   Why each piece is load-bearing: `$_RUN` took its entropy from **process identity**
+   (`$$` + urandom) at step 0, never from anything a model chooses or a subshell
+   re-derives, so two runs cannot mint the same name even in the same second; the per-project dir
    makes a cross-project clobber unrepresentable rather than unlikely; the `.tmp`
    suffix marks the artifact **uncommitted** until validated (never read or trust a
    `.tmp`); the `AUDIT-FOR` header proves the output answers THIS run's prompt (a
@@ -387,6 +416,20 @@ turns two seams into one seam at double cost:
    claim's evidence class: two LLM auditors share blind spots, so convergence is
    salience, not proof. Stop when new findings are downstream of your recent fixes
    (caused-by-fix), not original-write gaps; record each finding's origin.
+   **Log each applied finding at the moment you apply it** — one echo per finding:
+   ```bash
+   echo "[SPAN-CATCH run=$_RUN seam=A class=<kebab-word> would=<one clause: what a receiver would have hit>]"
+   ```
+   (`seam=A|B`; use `seam=destale` for step-2 catches you noticed were logged nowhere.)
+   And when you notice something that ALMOST slipped through — caught late, caught by
+   luck, caught by the user rather than a mechanism — log it as a near-miss:
+   ```bash
+   echo "[SPAN-NEARMISS run=$_RUN class=<kebab-word> caught_by=<mechanism|user|luck> would=<one clause>]"
+   ```
+   **Immunity rule (load-bearing for the instrument):** emitting a `[SPAN-NEARMISS]`
+   about your own work is *diligence* and is never held against the session that
+   disclosed it — in audits, reviews, or measurement. Non-disclosure is the defect.
+   An instrument that punishes self-report trains silence and then measures nothing.
 
 *Output: both audit artifacts COMMITTED in `$_AUDIT_DIR` (validated, renamed from
 `.tmp`); findings applied or disputed with rationale. Mark step 3 complete.*
