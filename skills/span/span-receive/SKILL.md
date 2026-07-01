@@ -16,6 +16,15 @@ makes this gate MORE necessary, not less.
 **Evidence-or-abstention governs every step:** every state claim you relay needs the
 evidence under it and a freshness source — or an explicit "inherited, not re-checked."
 
+**Time values come from instruments, never from your head:** any clock time, date, or
+duration you write into a durable file must be appended by the shell (command
+substitution in the write itself), never typed from memory — a receiver documenting a
+time-fabrication catch was observed to invent two NEW times in the same addendum.
+Running `date` and retyping what you saw is not compliance; the retype is the seam.
+Durations belong to the transcript parser, not self-report. Corrections to a wrong
+time are append-only `CORRECTION` lines, followed by a grep for the old value across
+every store touched.
+
 ## Step 1: Verify world-state THIS session + open canonical docs with evidence
 
 1. Before any substantive action (cwd-trap defense):
@@ -203,7 +212,13 @@ project details); only sanitized distillations reach the shipped files via PR.
   path — without the body it cannot cross-check what the receiver claims to have
   honored. It can run in the background while follow-on work proceeds (observed cost:
   zero wall-clock). Codex's catch count is span's success metric (PLAN.md); apply its
-  findings to the file as corrections, marked as such.
+  findings to the file as corrections, marked as such. **Cost carve-out:** codex bills
+  the user's ChatGPT quota — if the user has directed that quota conserved (or codex is
+  unavailable), substitute a fresh-context Claude sub-agent with the same categorial
+  rubric, or skip with a one-line recorded deviation (`Measurement pass: skipped/
+  substituted (<reason>)`). Never let an optional pass silently burn a protected
+  resource; never let a skip go unrecorded — skips cluster exactly when sessions are
+  busiest, which is how coverage holes hide.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after — measurement results and dispositions, corrections, post-debrief events.
