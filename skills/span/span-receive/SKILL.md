@@ -41,13 +41,23 @@ every store touched.
    If neither exists, **fail loudly**: tell the user no span handoff was found for
    this project and stop — do not improvise an orientation from memory alone.
 3. Run the handoff body's verification-command battery, every command, this session.
+   Report it **per row** (command → observed → expected → its on-fail action if the
+   body names one), never as a bare pass-count headline — "9/9" is an unread marker;
+   the discriminating observation in each row is the evidence. For every row that
+   MISMATCHES, log it at the moment you find it:
+   ```bash
+   echo "[SPAN-CATCH run=<your run id, minted in item 6> seam=battery class=<kebab-word> would=<what trusting the body would have done>]"
+   ```
 4. Open the handoff body and the canonical authority its READ FIRST names — bodies
    written by current builds carry an explicit `CANONICAL: <path>` line; in older
    bodies the canonical doc may be named only implicitly ("rationale in X"), which
    still binds. For each: **path + a quoted line + freshness** (when was it written,
    by whom). Open the canonical doc once **regardless of whether the battery
    matched** — a clean match confirms file/repo topology only; it says nothing about
-   doc, claim, or code currency.
+   doc, claim, or code currency. If the body carries a **fixity manifest** (a fenced
+   block of `shasum`/size/mtime lines for referenced files), re-run it verbatim: a
+   mismatch means that artifact changed AFTER the sender sealed — treat the affected
+   claims as unverified, log `[SPAN-CATCH … seam=fixity …]`, and say so in the report.
 5. **Inherited-unverified claims carry a generation counter** (`relayed unverified
    ×N`). When you relay one, increment it — **and persist the incremented value
    with the claim wherever it lands durably** (the next handoff body, an updated
@@ -67,6 +77,18 @@ every store touched.
      a few days, default-probe its load-bearing inherited claims even at ×1 — claims rot
      by *sitting*, not only by relaying (a 21-day-dormant claim had silently gone stale;
      this is the age axis, distinct from the relay-count axis).
+6. **Mint your run id, mark the run, flip the acceptance.**
+   ```bash
+   _RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+   _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
+   echo "[SPAN-META run=$_RUN links=<the body's SPAN-RUN value, or none> version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort-or-unknown> tier=full]"
+   ```
+   (`links=` correlates this receive to its sender run; older bodies without a
+   `SPAN-RUN:` line get `links=none`.) Then flip the body's `ACCEPTANCE: pending`
+   line — append, shell-dated, at the end of the body file:
+   `ACCEPTANCE: received $(date '+%Y-%m-%dT%H:%M:%S%z') run=<your run id> battery=<rows-matched>/<rows-run>`
+   An unflipped acceptance is how orphaned handoffs get found; bodies without an
+   acceptance line (older builds) skip this without comment.
 
 *Output: fill this **evidence skeleton** — a fixed shape so the evidence is supplied, not
 narrated. A prose "I verified everything matched" does not satisfy it; the rows do.*
@@ -162,6 +184,14 @@ Classify every claim from your step-3 report: **defended** (name the tool call) 
 categorial form of this probe is the point — it surfaces inheritances a directive
 checklist ("did you check X?") does not.
 
+When the probe surfaces something concrete — a claim you'd relayed that turns out
+unverified-and-wrong, or a near slip — log it at the moment you see it:
+`echo "[SPAN-CATCH run=$_RUN seam=probe class=<kebab> would=<clause>]"` for catches;
+`echo "[SPAN-NEARMISS run=$_RUN class=<kebab> caught_by=<mechanism|user|luck> would=<clause>]"`
+for near-misses. **Immunity rule:** disclosing your own near-miss is diligence and is
+never held against the session that disclosed it — non-disclosure is the defect; an
+instrument that punishes self-report trains silence and then measures nothing.
+
 *Output: the structured walkthrough — the receiver-side equivalent of the sender's
 action ledger (format: `~/.claude/skills/span/handoff-action-ledger-template.md`).*
 
@@ -179,25 +209,35 @@ every run). That directory is git-ignored and
 project details); only sanitized distillations reach the shipped files via PR.
 
 **Feedback-file requirements (dev mode):**
-- **Build stamp (mandatory, first lines):** name the span build that produced this
-  feedback:
-  ```bash
-  _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
-  echo "Span build: $(git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date')"
+- **YAML front-matter (mandatory, the very first block)** — machine-readable identity
+  so the review cycle censuses by grep, narrative below; NO clock/duration fields
+  (times are the transcript parser's job, and a model-typed duration is the
+  fabrication seam wearing a form field):
+  ```yaml
+  ---
+  span_feedback: 1
+  role: receiver
+  project: <distinctive project/worktree token — same token as the filename>
+  build: <output of the build-stamp command in span-start step 4 — git log -1 on the resolved skill dir>
+  writer_model: <exact model ID — never guessed; "unknown — not exposed" if absent>
+  harness: Claude Code
+  effort: <session reasoning-effort if exposed, else unknown>
+  run_id: <your run id from step 1.6>
+  sender_model: <id from the handoff body's title, or "unstamped (pre-0.4.0 body)">
+  link_run_id: <the body's SPAN-RUN value, or none>
+  severity: <SEV1|SEV2|SEV3>
+  themes: [<T1-staleness T2-concurrency T3-evidence T4-time T5-battery-trust
+           T6-consent T7-seamA-fragility T8-cost, or "new:<kebab-word>">]
+  near_miss: <true|false>
+  ---
   ```
-- **Writer stamp (mandatory, next line after the build stamp):** name the model
-  writing this file — exact model ID + harness (e.g.
-  `Writer: claude-fable-5 via Claude Code`). Which BUILD ran and WHAT model ran it
-  are both load-bearing for the research corpus (model-tier is a span design axis).
-  Self-reported; never guess — if your context exposes no model ID, write
-  `Writer: unknown — model not exposed in context`. The cross-check is the session
-  transcript (`tools/span-cost.py` recovers the true model per run); for feedback
-  files the link back to a transcript is by date + source token, so an honest stamp
-  is the primary record, the transcript the audit trail.
-- **Sender-model line (mandatory, after the writer stamp):**
-  `Sender model: <id from the handoff body's title>` — or
-  `Sender model: unstamped (pre-0.4.0 body)` when the body doesn't carry one. A
-  fixed label, so corpus extraction never confuses the sender's model with yours.
+  Severity = the file's most consequential item (SEV1 = silent-failure/info-loss
+  occurred or nearly; SEV2 notable; SEV3 routine). **SEV1 streams** — one plain-terms
+  line to the user in chat now, and if a handoff body will be written later this
+  session, a READ FIRST line — never waiting for a review batch. The fixed
+  `sender_model` field exists so corpus extraction never confuses the sender's model
+  with yours; the transcript (via `tools/span-cost.py` and the `[SPAN-META]` marker)
+  is the cross-check for every self-reported field.
 - **Embed the evidence (mandatory):** the file must carry its own proof — the battery
   results table with actual outputs, probe statuses, key quoted lines, before/after
   excerpts of any fix you made. A feedback file that says "I verified X" without the
@@ -225,6 +265,11 @@ project details); only sanitized distillations reach the shipped files via PR.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after — measurement results and dispositions, corrections, post-debrief events.
+- **Review-debt banner (dev mode):** run
+  `python3 "$_SRC/../../tools/span-cost.py" --check-triggers 2>/dev/null || true` —
+  on CAUTION/EXHAUSTED, surface the line to the user; on EXHAUSTED never describe the
+  feedback system as "nominal" this session. (Non-maintainer machines print NOMINAL
+  or nothing — ignore.)
 - **Cross-worktree writes:** from a non-span project, the claude-toolkit
   cross-worktree hook (if installed) blocks Write tool calls into span's repo; fall
   back to a **Bash inline-content write** (the shell construct known as a heredoc),

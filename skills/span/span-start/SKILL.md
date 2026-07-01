@@ -144,6 +144,12 @@ for gaming patterns.
    per-category hints are examples, not defaults). Add fields where needed:
    canonical-override + trigger for stale-not-yet-fixed; severity for high-stakes
    (inline, e.g. `severity: HIGH` on an unverified production-state claim).
+   **Pointer, not copy:** each fact gets ONE canonical store; every other store that
+   needs it holds a pointer + a last-verified stamp, never a restated copy. Restating
+   a fact across stores is the stale-second-copy generator (the corpus's most frequent
+   defect class), and near-verbatim agreement between stores is copy-descent, not
+   corroboration — when you find yourself pasting the same sentence into a second
+   store, route a pointer instead.
 5. Apply the routing: memory files / CLAUDE.md / GH issue updates; the **handoff body**
    (the smallest output, not the largest); a **pointer memory** using the three-state
    self-stale check (active / processing-pending / indexed — never "exists → stale");
@@ -172,7 +178,12 @@ for gaming patterns.
    receiver gets the body, not the debrief.) Include an explicit
    **`CANONICAL: <absolute path>`** line naming the canonical authority doc the
    receiver must open — naming it only implicitly ("rationale in X") leaves a
-   pressured receiver room to argue no canonical doc was named.
+   pressured receiver room to argue no canonical doc was named. Alongside CANONICAL,
+   the header block also carries: **`SPAN-RUN: <run id from step 0>`** (the correlation
+   id — the receiver's marker links to it), **`RETENTION: <supersede-on-next-handoff |
+   keep-until <date/condition>>`** (default supersede-on-next-handoff; a body without a
+   retention line accumulates as permanent-by-accident), and **`ACCEPTANCE: pending`**
+   (the receiver flips it — an unflipped acceptance is the silent-orphan detector).
    - **The body's title line (the `#` heading, above READ FIRST) names the writer:
      exact model ID + harness + date** (e.g.
      `# span handoff — 2026-06-09 (sender: claude-fable-5 via Claude Code)`). WHAT
@@ -223,6 +234,26 @@ for gaming patterns.
      is a *topology* check — call it "functional" only if it exercises real behavior. And give
      **one trigger per pending action**, not a blanket "all clear" gate that releases several
      at once.
+   - **Every check names its on-fail action** — `on-fail: LOG` (note and continue) /
+     `SURFACE` (tell the user, keep working) / `ASK` (stop for a decision) / `BLOCK`
+     (do not proceed) — chosen by what a wrong answer would cost, not by how easy the
+     check is. A battery whose failures all implicitly mean "mention it somewhere"
+     trains the receiver to skim.
+   - **Time-varying rows get baseline + rate + measured-at** (shell-stamped), never a
+     bare snapshot number — "24,044 B" means nothing next week without "was 23.9k,
+     grows ~50B/run, measured $(date …)".
+   - **Hook-constrained projects get one command per line** — some projects' hooks
+     reject compound commands; a battery written as one `&&` chain is unrunnable
+     there. If the project has such hooks, write rows the receiver can fire
+     individually.
+   - **Partition evidence by re-derivability.** Facts that DIE at `/clear` — decisions,
+     user-typed grants, rationale, chat-only observations — get **verbatim fenced
+     embeds** in the body, tagged `[E1]`, `[E2]`, …, and every defended claim resting
+     on one cites its tag. Facts the receiver can RE-DERIVE from the world — git
+     state, file counts, live URLs — get a battery check + expected value, NOT an
+     embedded copy: an embedded world-state copy is a second copy that rots (the T1
+     generator), while the check stays true or fails honestly. "Embed more" and "embed
+     less" are both right — about different fact classes.
    - **Inherited-unverified claims carry a generation counter:** mark each as
      `relayed unverified ×N`. **The counter travels with the claim, durably:**
      whenever the claim is written into any durable store — this body, a memory
@@ -439,8 +470,13 @@ turns two seams into one seam at double cost:
    two sibling stores. Where A and B conflict, document why each stands — don't
    silently pick one. Where A and B **agree**, that agreement does not upgrade the
    claim's evidence class: two LLM auditors share blind spots, so convergence is
-   salience, not proof. Stop when new findings are downstream of your recent fixes
-   (caused-by-fix), not original-write gaps; record each finding's origin.
+   salience, not proof. **Grade each finding** — CONFIRMED-DIVERGENCE (you reproduced
+   it), SUSPECT (plausible, not reproduced), or INFO — and give a marginal or one-off
+   anomaly ONE resample before dispositioning it (a single flaky read is not a
+   finding; two are). Stop the fix→re-audit loop when new findings are downstream of
+   your recent fixes (caused-by-fix), not original-write gaps, **or after two re-audit
+   rounds** — park any residue as SUSPECT in the debrief instead of polishing forever;
+   record each finding's origin.
    **Log each applied finding at the moment you apply it** — one echo per finding:
    ```bash
    echo "[SPAN-CATCH run=$_RUN seam=A class=<kebab-word> would=<one clause: what a receiver would have hit>]"
@@ -471,21 +507,43 @@ doubt, append a short scope word — the filename is the only thing keeping two 
 runs apart.
 
 **Feedback-file requirements (dev mode):**
-- **Build stamp (mandatory, first lines):** name the span build that produced this
-  feedback, so maintainers can judge relevance later:
+- **YAML front-matter (mandatory, the very first block).** The review cycle censuses
+  these files by grep — free-text headers forced a 68-agent fan-out to answer "which
+  build wrote what." Machine-readable identity fields, human narrative below:
+  ```yaml
+  ---
+  span_feedback: 1
+  role: sender
+  project: <distinctive project/worktree token — same token as the filename>
+  build: <output of the build-stamp command below>
+  writer_model: <exact model ID, e.g. claude-fable-5 — never guessed; "unknown — not exposed" if absent>
+  harness: Claude Code
+  effort: <session reasoning-effort if your context exposes it, else unknown>
+  run_id: <run id from step 0>
+  severity: <SEV1|SEV2|SEV3>
+  themes: [<codes from the codebook: T1-staleness T2-concurrency T3-evidence T4-time
+           T5-battery-trust T6-consent T7-seamA-fragility T8-cost — plus free
+           "new:<kebab-word>" for anything the codebook lacks>]
+  near_miss: <true|false — did this run log any [SPAN-NEARMISS]?>
+  ---
+  ```
+  Severity is the file's MOST consequential item: **SEV1** = a silent-failure /
+  info-loss class event occurred or nearly occurred; **SEV2** = notable; **SEV3** =
+  routine. NO clock or duration fields — times come from the transcript parser, and a
+  model-typed duration is the fabrication seam wearing a form field.
+  Build-stamp command (its output goes in `build:`):
   ```bash
   _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
-  echo "Span build: $(git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date')"
+  git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date'
   ```
-- **Writer stamp (mandatory, next line after the build stamp):** name the model
-  writing this file — exact model ID + harness (e.g.
-  `Writer: claude-fable-5 via Claude Code`). Which BUILD ran and WHAT model ran it
-  are both load-bearing for the research corpus (model-tier is a span design axis).
-  Self-reported; never guess — if your context exposes no model ID, write
-  `Writer: unknown — model not exposed in context`. The cross-check is the session
-  transcript (`tools/span-cost.py` recovers the true model per run); for feedback
-  files the link back to a transcript is by date + source token, so an honest stamp
-  is the primary record, the transcript the audit trail.
+  Which BUILD ran and WHAT model ran it are both load-bearing for the research corpus
+  (model-tier is a span design axis). The cross-check is the session transcript
+  (`tools/span-cost.py` recovers the true model and, via the `[SPAN-META]` marker, the
+  run id); an honest stamp is the primary record, the transcript the audit trail.
+- **SEV1 streams; it never waits for a batch.** If `severity: SEV1`, add one line to
+  the handoff body's READ FIRST — `SEV1 this run: <one clause> — see feedback file` —
+  and tell the user in chat in plain terms, now. This cycle's worst catches sat
+  unread for weeks because severity lived inside prose.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after the first write — audit findings against the feedback itself, corrections
@@ -561,6 +619,34 @@ after-the-fact update.)
    a2. Grep every file written this session for writer-tic leaks:
       `grep -l '</content>' <files written>` must return nothing (an observed Write-tool
       tic leaves literal `</content>` wrappers inside created files).
+   a3. **Tracing pass — the direction the audits can't see.** The dual seam vouches
+      (claim → evidence); it structurally cannot detect what you silently OMITTED. Run
+      the opposite direction once: list this session's footprint —
+      `git status --porcelain` + `git diff --name-only <session-start-ref>` where
+      known, the memory dir's files modified today, open tasks — and for each item
+      confirm it is either routed into the handoff or explicitly declared
+      not-needed. An unrouted footprint item is exactly the silent omission the
+      corpus's top theme is made of.
+   a4. **Subsequent-events sweep.** Anything modified AFTER the audits committed is
+      unaudited:
+      ```bash
+      find <stores touched this session> -newer "$_AUDIT_DIR/COMMITTED" -type f 2>/dev/null
+      ```
+      For each hit: re-check it (and its battery row) or say in the body why it's
+      fine. Audit-fix commits staling the just-written battery is a known loop — this
+      sweep is its backstop.
+   a5. **Fixity manifest.** Append to the body a shell-generated fenced block pinning
+      the REFERENCED artifacts (canonical doc, plan files, key memories — not the body
+      itself; its own hash can't live inside it):
+      ```bash
+      for f in <referenced files>; do shasum -a 256 "$f" | cut -c1-16; stat -f '%N %z bytes %Sm' "$f"; done
+      ```
+      The receiver re-runs it: a mismatch means the artifact moved after seal —
+      post-seal drift made noticeable instead of silent.
+   a6. **Turnover-timing warn (not a block):** if the tree holds uncommitted changes
+      or the ledger has in-flight items, say so in the seal line — "sealed, with N
+      uncommitted files / M in-flight items the receiver inherits mid-evolution" — a
+      handoff cut mid-change is legal but never silent.
    b. Mark step 5 complete in the state file — **this is what releases the Stop gate.**
    c. Tell the user, in one unambiguous line, that the handoff is **sealed and ready** and
       they can `/clear` (or end the session) whenever they want. Do NOT hedge this line
