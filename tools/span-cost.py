@@ -7,8 +7,9 @@ wall-clock, user-idle vs unattended time, tool-call counts, deduplicated token
 usage, per-step phase timing (span-start), and the model that ran it.
 
 READ-ONLY by design: this tool never modifies transcripts, span state, or skill
-behavior. Its only writes are the optional --append-history file you name (and
-that file's parent directory, created if missing).
+behavior. Its only writes are the optional --append-history file you name and
+the --record-review reviews file (and those files' parent directories, created
+if missing).
 
 Measurement semantics (stated, not implied):
 - A run starts at the skill invocation (Skill tool call, or a typed
@@ -45,6 +46,40 @@ span-start's state-file marks appear; a span-receive window with no end marker
 extends to the next human prompt, so an autonomous receive that flows straight
 into other work over-counts (flagged via tool/token counts, not detectable
 structurally); a run truncated by end-of-transcript is flagged, not guessed.
+
+Schema v2 — additive-only policy:
+- v2 only ADDS fields. It never renames, removes, or re-types a v1 field, and
+  the history dedup key (session_id + skill + started_at) is unchanged. v1
+  rows already in history stay loadable everywhere this tool reads history —
+  the new fields are simply absent there; consumers must treat a missing
+  field as null/0, never as an error. Future schema bumps follow the same
+  rule.
+- Every v2 row carries schema_version=2 plus parser_version (string), the
+  nullable marker-derived fields (run_id, span_version, effort, tier,
+  link_run_id, span_meta_raw), the catches / near_misses lists, and the
+  catch_count / near_miss_count ints — present on EVERY row, 0 when none.
+  Clean runs are the denominator; that is the point.
+
+Marker grammar (v2; the 0.5.0 skills emit these as standalone Bash echo
+commands inside the run window — the harness timestamps them; Bash tool-call
+COMMAND STRINGS are the primary channel, tool_result text is also accepted):
+  [SPAN-META run=<id> version=<v> effort=<e> tier=<t>]        (optional links=<id>)
+  [SPAN-CATCH run=<id> seam=<word> class=<word> would=<free text up to ']'>]
+  [SPAN-NEARMISS run=<id> class=<word> caught_by=<word> would=<free text up to ']'>]
+Keys may appear in any order after the marker name; 'would' consumes the rest
+of the marker body (so it is effectively last). Unknown keys are not errors —
+they are preserved in the raw marker string, which is kept verbatim on each
+catch/near-miss object ("raw") and on the row ("span_meta_raw"). A malformed
+marker (required keys missing) never crashes a scan; it is counted in the
+run's warnings. Identical raw marker strings within one window deduplicate
+first-wins, because an echoed marker command reappears verbatim in its own
+tool_result. The first well-formed SPAN-META in a window wins.
+
+Immunity rule (policy, load-bearing): a self-disclosed [SPAN-NEARMISS] marker
+is diligence, not a defect. Tooling and reviews must NEVER treat emitting one
+as a mark against the emitting session; non-disclosure is the defect.
+Anything else teaches sessions to stop disclosing, which destroys the
+denominator this schema exists to measure.
 """
 
 import argparse
@@ -56,10 +91,24 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+PARSER_VERSION = "2.0"
 SKILLS = ("span-start", "span-receive")
 
+# --check-triggers thresholds — TUNABLE; revisit as review-cadence data accumulates.
+CAUTION_UNREVIEWED_FILES = 20
+CAUTION_DAYS_SINCE_REVIEW = 14
+EXHAUSTED_UNREVIEWED_FILES = 40
+EXHAUSTED_DAYS_SINCE_REVIEW = 30
+
+DEFAULT_FEEDBACK_DIR = "~/Developer/tooling/span/dev-feedback"
+DEFAULT_REVIEWS = "~/.claude/span-measurements/reviews.jsonl"
+DEFAULT_HISTORY = "~/.claude/span-measurements/history.jsonl"
+
 CMD_RE = re.compile(r"<command-name>/?(span-start|span-receive)</command-name>")
+# v2 markers (grammar in module docstring); body runs to the closing bracket
+MARKER_RE = re.compile(r"\[(SPAN-META|SPAN-CATCH|SPAN-NEARMISS)\s+([^\]]+)\]")
+MARKER_KEY_RE = re.compile(r"\b(\w+)=")
 # step marks: quoted argv number before a heredoc, STEP=N, or a "# mark step N" comment
 MARK_RES = (
     re.compile(r'"(\d)"\s*<<'),
@@ -129,6 +178,101 @@ def errored_tool_ids(events):
                 if isinstance(tid, str):
                     bad.add(tid)
     return bad
+
+
+def tool_result_texts(ev):
+    """Yield the text carried by tool_result blocks in a user event."""
+    if ev.get("type") != "user":
+        return
+    for b in content_blocks(ev):
+        if b.get("type") != "tool_result":
+            continue
+        c = b.get("content")
+        if isinstance(c, str):
+            yield c
+        elif isinstance(c, list):
+            for x in c:
+                if isinstance(x, dict) and x.get("type") == "text" and isinstance(x.get("text"), str):
+                    yield x["text"]
+
+
+def parse_marker_body(body):
+    """Parse a marker body into key→value. Keys come in any order; 'would'
+    consumes the rest of the body (free text up to the closing bracket, so any
+    key= lookalikes inside it are NOT parsed). Duplicate keys: first wins.
+    Unknown keys parse like any other — callers decide what to use; the raw
+    string preserves everything regardless."""
+    fields = {}
+    matches = list(MARKER_KEY_RE.finditer(body))
+    for idx, m in enumerate(matches):
+        key = m.group(1)
+        if key == "would":
+            fields.setdefault(key, body[m.end():].strip())
+            break
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(body)
+        fields.setdefault(key, body[m.end():end].strip())
+    return fields
+
+
+def extract_markers(window):
+    """Scan a run window for v2 span markers in Bash tool-call command strings
+    (primary channel) and tool_result text (accepted too). Returns
+    (meta_fields_or_None, meta_raw, catches, near_misses, malformed_count).
+
+    Identical raw marker strings deduplicate first-wins: an echoed marker
+    command reappears verbatim in its own tool_result. The first well-formed
+    SPAN-META wins. A malformed marker (required keys missing) is counted,
+    never fatal."""
+    meta, meta_raw = None, None
+    catches, near_misses = [], []
+    malformed = 0
+    seen_raw = set()
+    for ev in window:
+        texts = [
+            inp["command"]
+            for name, inp, _ in tool_uses(ev)
+            if name == "Bash" and isinstance(inp.get("command"), str)
+        ]
+        texts.extend(tool_result_texts(ev))
+        if not texts:
+            continue
+        t = parse_ts(ev)
+        ts_iso = t.isoformat() if t is not None else None
+        for text in texts:
+            for m in MARKER_RE.finditer(text):
+                raw = m.group(0)
+                if raw in seen_raw:
+                    continue
+                seen_raw.add(raw)
+                kind, fields = m.group(1), parse_marker_body(m.group(2))
+                if kind == "SPAN-META":
+                    if not ({"run", "version", "effort", "tier", "links"} & fields.keys()):
+                        malformed += 1
+                    elif meta is None:
+                        meta, meta_raw = fields, raw
+                elif kind == "SPAN-CATCH":
+                    if not ({"seam", "class"} <= fields.keys()):
+                        malformed += 1
+                    else:
+                        catches.append({
+                            "seam": fields["seam"],
+                            "class": fields["class"],
+                            "would": fields.get("would", ""),
+                            "ts": ts_iso,
+                            "raw": raw,
+                        })
+                else:  # SPAN-NEARMISS
+                    if not ({"class", "caught_by"} <= fields.keys()):
+                        malformed += 1
+                    else:
+                        near_misses.append({
+                            "class": fields["class"],
+                            "caught_by": fields["caught_by"],
+                            "would": fields.get("would", ""),
+                            "ts": ts_iso,
+                            "raw": raw,
+                        })
+    return meta, meta_raw, catches, near_misses, malformed
 
 
 def is_human_prompt(ev):
@@ -296,7 +440,13 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
             )
             prev = t
 
+    meta, meta_raw, catches, near_misses, malformed_markers = extract_markers(window)
+
     warnings = []
+    if malformed_markers:
+        warnings.append(
+            f"{malformed_markers} malformed span marker(s) ignored (required keys missing)"
+        )
     if n_suspect:
         warnings.append(
             f"{n_suspect} suspect gap(s) totaling {int(suspect // 60)}m excluded from "
@@ -321,6 +471,7 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
 
     return {
         "schema_version": SCHEMA_VERSION,
+        "parser_version": PARSER_VERSION,
         "skill": skill,
         "transcript": os.path.abspath(path),
         "session_id": os.path.splitext(os.path.basename(path))[0],
@@ -339,6 +490,18 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
         "tool_calls": dict(tools.most_common()),
         "tokens": tokens,
         "steps": steps,
+        # v2 marker-derived fields (all null / empty / 0 on runs that emitted
+        # no markers — i.e., every pre-0.5.0 run)
+        "run_id": meta.get("run") if meta else None,
+        "span_version": meta.get("version") if meta else None,
+        "effort": meta.get("effort") if meta else None,
+        "tier": meta.get("tier") if meta else None,
+        "link_run_id": meta.get("links") if meta else None,
+        "span_meta_raw": meta_raw,
+        "catches": catches,
+        "near_misses": near_misses,
+        "catch_count": len(catches),
+        "near_miss_count": len(near_misses),
         "warnings": warnings,
     }
 
@@ -381,6 +544,12 @@ def render(run):
             f"[{s['step']}] +{fmt_duration(s['since_prev_s'])}" for s in run["steps"]
         )
         lines.append(f"  steps: {seq}")
+    if run.get("run_id") or run.get("catch_count") or run.get("near_miss_count"):
+        lines.append(
+            f"  v2: run={run.get('run_id') or '—'} · span={run.get('span_version') or '—'} · "
+            f"effort={run.get('effort') or '—'} · tier={run.get('tier') or '—'} · "
+            f"catches={run.get('catch_count', 0)} · near-misses={run.get('near_miss_count', 0)}"
+        )
     for w in run["warnings"]:
         lines.append(f"  ⚠ {w}")
     return "\n".join(lines)
@@ -412,6 +581,138 @@ def existing_history_keys(hist_path):
     return keys
 
 
+def newest_review(reviews_path):
+    """(epoch, row) of the newest parseable review row, or None. Second return
+    value: whether the file exists at all."""
+    p = os.path.expanduser(reviews_path)
+    if not os.path.isfile(p):
+        return None, False
+    newest = None
+    with open(p, "r", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            epoch = row.get("epoch")
+            if not isinstance(epoch, (int, float)) or isinstance(epoch, bool):
+                try:
+                    epoch = datetime.fromisoformat(
+                        str(row.get("ts")).replace("Z", "+00:00")
+                    ).timestamp()
+                except ValueError:
+                    continue
+            if newest is None or epoch > newest[0]:
+                newest = (epoch, row)
+    return newest, True
+
+
+def record_review(label, reviews_path):
+    """--record-review: append one {ts, epoch, label} row (system clock at write)."""
+    p = os.path.expanduser(reviews_path)
+    parent = os.path.dirname(p)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    now = datetime.now(timezone.utc)
+    row = {"ts": now.isoformat(), "epoch": int(now.timestamp()), "label": label}
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    print(f"recorded review {label!r} at {row['ts']} → {p}")
+    return 0
+
+
+def check_triggers(feedback_dir, reviews_path, history_path):
+    """--check-triggers: informational review-debt status; ALWAYS exits 0.
+    Thresholds are the tunable module constants above."""
+    fd = os.path.expanduser(feedback_dir)
+    if not os.path.isdir(fd):
+        print("SPAN-REVIEW-DEBT: NOMINAL (no feedback dir — not a maintainer machine)")
+        return 0
+
+    n_files = sum(
+        1
+        for n in os.listdir(fd)
+        if n.endswith(".md") and os.path.isfile(os.path.join(fd, n))
+    )
+    newest, reviews_exist = newest_review(reviews_path)
+    days = None
+    if newest is not None:
+        days = max((datetime.now(timezone.utc).timestamp() - newest[0]) / 86400.0, 0.0)
+
+    if n_files >= EXHAUSTED_UNREVIEWED_FILES or (
+        days is not None and days >= EXHAUSTED_DAYS_SINCE_REVIEW
+    ):
+        status = "EXHAUSTED"
+    elif n_files >= CAUTION_UNREVIEWED_FILES or (
+        days is not None and days >= CAUTION_DAYS_SINCE_REVIEW
+    ):
+        status = "CAUTION"
+    else:
+        status = "NOMINAL"
+
+    print(f"SPAN-REVIEW-DEBT: {status}")
+    print(
+        f"  unreviewed feedback: {n_files} .md file(s) directly in {fd} "
+        f"(caution ≥{CAUTION_UNREVIEWED_FILES}, exhausted ≥{EXHAUSTED_UNREVIEWED_FILES})"
+    )
+    if days is not None:
+        print(
+            f"  last review: {days:.1f} day(s) ago — {newest[1].get('label', '?')!r} "
+            f"@ {newest[1].get('ts', '?')} "
+            f"(caution ≥{CAUTION_DAYS_SINCE_REVIEW}d, exhausted ≥{EXHAUSTED_DAYS_SINCE_REVIEW}d)"
+        )
+    elif not reviews_exist:
+        print(
+            f"  last review: unknown — reviews file missing "
+            f"({os.path.expanduser(reviews_path)}); days-since-review not applied to status"
+        )
+    else:
+        print(
+            f"  last review: unknown — no parseable rows in "
+            f"{os.path.expanduser(reviews_path)}; days-since-review not applied to status"
+        )
+
+    hp = os.path.expanduser(history_path)
+    if os.path.isfile(hp):
+        since = newest[0] if newest else None
+        backlog, total = 0, 0
+        try:
+            with open(hp, "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(row, dict):
+                        continue
+                    total += 1
+                    nm = row.get("near_miss_count")
+                    # v1 rows lack the field entirely; clean v2 rows are 0
+                    if not isinstance(nm, int) or isinstance(nm, bool) or nm <= 0:
+                        continue
+                    if since is not None:
+                        try:
+                            t = datetime.fromisoformat(
+                                str(row.get("started_at")).replace("Z", "+00:00")
+                            ).timestamp()
+                        except ValueError:
+                            t = None
+                        if t is not None and t <= since:
+                            continue
+                    backlog += 1
+            print(
+                f"  near-miss backlog: {backlog} v2 run(s) with near_miss_count>0 "
+                f"since last review ({total} history row(s) read)"
+            )
+        except OSError as e:
+            print(f"  near-miss backlog: unknown — history unreadable ({e})")
+    else:
+        print(f"  near-miss backlog: unknown — no history at {hp}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="span-cost",
@@ -430,12 +731,31 @@ def main(argv=None):
     ap.add_argument("--append-history", metavar="FILE",
                     help="append one JSON line per NEW run to FILE (runs already in FILE are "
                          "skipped, keyed by session+skill+start)")
+    ap.add_argument("--check-triggers", action="store_true",
+                    help="print review-debt status (NOMINAL|CAUTION|EXHAUSTED) and exit 0; "
+                         "informational only, never blocks")
+    ap.add_argument("--record-review", metavar="LABEL",
+                    help="append a {ts, epoch, label} row to the reviews file and exit")
+    ap.add_argument("--feedback-dir", metavar="DIR", default=DEFAULT_FEEDBACK_DIR,
+                    help=f"dev-feedback dir for --check-triggers; only *.md files directly "
+                         f"in it are counted (default {DEFAULT_FEEDBACK_DIR})")
+    ap.add_argument("--reviews", metavar="FILE", default=DEFAULT_REVIEWS,
+                    help=f"reviews JSONL for --check-triggers / --record-review "
+                         f"(default {DEFAULT_REVIEWS})")
+    ap.add_argument("--history", metavar="FILE", default=DEFAULT_HISTORY,
+                    help=f"history JSONL --check-triggers reads for the near-miss backlog "
+                         f"(default {DEFAULT_HISTORY})")
     args = ap.parse_args(argv)
 
     for name in ("idle_threshold", "suspect_gap"):
         v = getattr(args, name)
         if not math.isfinite(v) or v < 0:
             ap.error(f"--{name.replace('_', '-')} must be a finite non-negative number")
+
+    if args.record_review is not None:
+        return record_review(args.record_review, args.reviews)
+    if args.check_triggers:
+        return check_triggers(args.feedback_dir, args.reviews, args.history)
 
     paths = list(args.transcripts)
     if args.scan:
