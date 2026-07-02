@@ -57,8 +57,10 @@ followed by a grep for the old value across every store touched.
 4. Run the handoff body's verification-command battery, every command, this session.
    Report it **per row** (command → observed → expected → its on-fail action if the
    body names one), never as a bare pass-count headline — "9/9" is an unread marker;
-   the discriminating observation in each row is the evidence. For every row that
-   MISMATCHES, log it at the moment you find it — single-quoted (nothing expands),
+   the discriminating observation in each row is the evidence. Where a row carries a
+   `# RECEIVER-TIME expectation:` tag, the row's `expect:` is the receiver-scoped
+   value and is YOUR expected value — the tag's pre-seal value belongs to the
+   sender's mid-run audit, not to you. For every row that MISMATCHES, log it at the moment you find it — single-quoted (nothing expands),
    run id pasted literally, and `would=` in plain words with **no `]`, `$`, backtick,
    or quote characters** (they truncate or mangle the marker; the parser warns on
    malformed markers rather than crashing, but a mangled marker is lost telemetry):

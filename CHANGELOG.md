@@ -1,15 +1,43 @@
 # Changelog
 
-## 0.5.1 — 2026-07-02 — first-dogfood fixes (wording only, no new mechanisms)
+## 0.5.1 — 2026-07-02 — dogfood fixes (wording only, no new mechanisms)
 
-Six text defects from the first v0.5.0 dogfood (one full start→clear→receive round
-trip on Opus 4.8, same day as the release; sender + receiver feedback files reviewed
-on Fable 5). Every fix closes a defect observed live in that run; complexity-ratchet
-cost: +71/−22 lines (net +49) across the two SKILL.md files — wording only, no new
-mechanisms, steps, or tools (count from `git diff --numstat`; an earlier "~20 lines"
-estimate was a hand-typed undercount the adversarial review caught).
+Eight text defects from the first two dogfoods, both same-day: six from the v0.5.0
+release dogfood (start→clear→receive on Opus 4.8), two more from a second dogfood of
+the unreleased dev build `v0.5.0-2-ge31e7dd` (CEO-authorized tight-cycle checkout of
+the release worktree at the dev commit — the second run existed to exercise the six
+fixes and find more friction; it validated four of the six on first contact and
+surfaced the two below). Feedback reviewed on Fable 5 per the cycle-3 forward plan.
+Every fix closes a defect observed live; complexity-ratchet cost: +96/−25 lines
+(net +71) across the two SKILL.md files — wording only, no new mechanisms, steps,
+or tools (count from `git diff --numstat` vs main; an earlier "~20 lines" estimate
+for the first six was a hand-typed undercount the adversarial review caught).
 
-### Fixed
+### Fixed — from the second (dev-build) dogfood
+- **Frontmatter `description:` fields join the de-stale walk** — for every memory
+  file the session touched, the YAML `description:` is reconciled against the body's
+  end-state by name. A fixed body over an unfixed description recurred THREE times in
+  two consecutive dogfoods (cycle-3 record at v0.5.0; release-model on the dev-build
+  run; cycle-3 record again — re-staled by the very session that fixed release-model,
+  caught by the dev-build receiver). Vigilance does not hold this line; only the
+  mechanical walk does. (Dev-build sender candidate 1 + receiver confirmation.)
+- **`# RECEIVER-TIME expectation:` is now the standard tag for battery rows whose
+  expected value does not yet hold at the step-3 audit** — form: `the expect: value
+  is the receiver's; a mid-run (pre-seal) audit sees <Y> — flag only if the pre-seal
+  world contradicts <Y>`; two named audiences, the receiver's value living only in
+  the row's `expect:` (the tag points at it instead of restating it — no second
+  copy to diverge). The Seam-A prompt template teaches the auditor the convention;
+  span-receive names the row's `expect:` as the receiver's value. Closes both
+  observed failure halves: mid-run Seam-A false-positives on receiver-time rows
+  (rows 4 & 6 flagged — row 4 despite an ad-hoc annotation, row 6 untagged) and a
+  two-number free-form note reading as a self-contradiction at receiver-time.
+  (Dev-build sender candidate 2 + receiver finding 1 — same root, sender-side and
+  receiver-side; tag boundary and pointer form corrected by the second adversarial
+  review round — the drafted "post-seal-only" trigger literally excluded the
+  observed row-4 case, and the drafted `receiver sees <X>` restated the expect:
+  value it was meant to disambiguate.)
+
+### Fixed — from the first (v0.5.0) dogfood
 - **Instrument-timestamp rule (C5) split by risk** — the absolutist "never retype"
   form made every Write-tool-authored handoff body technically non-compliant (the
   Write tool cannot expand `$(date)`), eroding the rule where it matters. Now:
