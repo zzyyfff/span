@@ -1,13 +1,16 @@
 # Changelog
 
-## Unreleased (0.5.2-dev) — instrument hardening (parser-only; skill text untouched)
+## 0.5.2 — 2026-07-02 — instrument hardening (parser-only; skill text untouched)
 
 Three instrument-integrity defects, all found by the third 2026-07-02 dogfood (the first
 of released v0.5.1) and its maintainer review — each confirmed empirically by parsing the
 day's real transcripts, each fixed in `tools/span-cost.py` (parser v2.0 → v2.1), each
-provable against the same transcripts that exposed it. Release act deliberately deferred:
-per CEO direction, dev-build dogfoods continue until runs stop producing findings of this
-significance. Skill behavior is untouched — these are measurement-layer fixes.
+provable against the same transcripts that exposed it. Released 2026-07-02 after the
+fourth same-day dogfood — the first live round trip ON this build — returned zero
+operationally significant findings: all three fixes confirmed against the round trip's
+real sender + receiver transcripts (the CEO's quiet-round release gate; the four rounds
+yielded 6 wording fixes → 2 wording fixes → 3 parser defects → 0). Skill behavior is
+untouched — these are measurement-layer fixes.
 
 ### Fixed
 - **Run-id correlation loss — root cause RESHAPED, then fixed.** 3 of 4 v2 history rows
