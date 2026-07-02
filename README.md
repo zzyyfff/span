@@ -6,7 +6,7 @@ The problem: when you `/clear` or compact a long session, the agent forgets ever
 
 Span brackets that boundary with structural defenses. `/span-start` (before the clear) routes the session's facts into durable files, re-freshens the docs the next session will read first, and has the result adversarially audited by two independent reviewers. `/span-receive` (after the clear) refuses to trust any of it until it re-verifies the world *this* session, with every claim classed by its actual evidence — verified now, inherited, or unverified — never laundered together.
 
-> **Status: v0.5.0** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (118 runs, 68 feedback files, 3 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle3-review.md`](docs/cycle3-review.md).
+> **Status: v0.5.1** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (118 runs, 68 feedback files, 3 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle3-review.md`](docs/cycle3-review.md).
 
 ## What ships
 
@@ -36,7 +36,7 @@ The release worktree decouples them: merging is not shipping; checking out a rel
 git clone https://github.com/zzyyfff/span && cd span
 
 # one-time: a second checkout of this repo, pinned (detached) to the release tag
-git worktree add --detach ../span-release v0.5.0
+git worktree add --detach ../span-release v0.5.1
 
 # skill links point at the RELEASE worktree
 mkdir -p ~/.claude/skills/span-start ~/.claude/skills/span-receive

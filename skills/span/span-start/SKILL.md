@@ -21,17 +21,34 @@ handed off in a single pass this way. This is a usage posture, not a step: route
 you go, and the pre-/clear cost collapses.
 
 **Time values come from instruments, never from your head (both modes):** every clock
-time, date, or duration that lands in a durable file is **appended by the shell** —
-command substitution inside the write itself (`$(date '+%Y-%m-%dT%H:%M:%S%z')`; add
-epoch `(%s)` where a receiver will compare times), never typed from memory. Running
-`date` and then retyping what you saw is NOT compliance — the retype is the fabrication
-seam (observed twice at critical severity: times written from narrative feel, one
-surviving in two sibling stores after the body was corrected). Durations are the
-transcript parser's job (`tools/span-cost.py`), not yours — never write a self-estimated
-duration or clock time into a record. If a time in a durable file turns out wrong, fix
-it with an append-only `CORRECTION ($(date …)): …` line where the format allows, and
-grep the OLD value across every store touched this session — pointers, banners,
-MEMORY.md — before calling it fixed.
+time, date, or duration that lands in a durable file comes from an instrument **this
+turn**, never from memory or narrative feel. The rule splits by risk (0.5.1 — the
+absolutist "never retype" form made every Write-tool body technically non-compliant,
+which erodes the rule where it matters):
+- **Causal/ordering times and ALL durations — shell-appended, no exceptions.** Any time
+  a receiver will compare, sequence, or audit (`COMMITTED` stamps, acceptance flips,
+  `CORRECTION` lines, banner dates) is **appended by the shell** — command substitution
+  inside the write itself (`$(date '+%Y-%m-%dT%H:%M:%S%z')`; add epoch `(%s)` where a
+  receiver will compare times). Durations are the transcript parser's job
+  (`tools/span-cost.py`), not yours — never write a self-estimated duration or clock
+  time into a record. (Observed twice at critical severity: times written from
+  narrative feel, one surviving in two sibling stores after the body was corrected.)
+- **Provenance dates in a Write-tool artifact — copy from a `date` run THIS turn.**
+  Shell-append remains the preferred form wherever the write mechanism allows it (a
+  heredoc expands `$(date)`); this allowance exists ONLY because the Write tool
+  cannot. For a Write-authored body's date stamps, run `date` in the shell this turn
+  and copy its output verbatim into the Write. The fabrication seam the rule targets
+  is a time produced *without* the instrument — from memory, from an earlier turn, or
+  "adjusted." Know the residual: unlike a `$(date)` visible at the call site, a copy
+  is NOT checkable from the artifact alone — the check is the transcript (the `date`
+  output and the Write in the same turn, both harness-timestamped), and the audits
+  compare the copied value against the instrument output. A copy that has no same-turn
+  `date` output to match is a finding, not a stamp.
+
+If a time in a durable file turns out wrong, fix it with an append-only
+`CORRECTION ($(date …)): …` line where the format allows, and grep the OLD value
+across every store touched this session — pointers, banners, MEMORY.md — before
+calling it fixed.
 
 ## Step 0: Mode gate + state file
 
@@ -206,6 +223,24 @@ for gaming patterns.
      the same day). A count in prose must either cite the battery line that computes
      it or be replaced by the enumeration itself. This rule covers MEMORY.md pointer
      lines, not just the body.
+   - **Author expectations for receiver-time, not authoring-time.** This run itself
+     keeps writing after the battery is drafted: a dev-mode sender adds its own
+     step-4 feedback file to the live queue (an `expect: 0 live` row is falsified by
+     your own compliance — observed on the first 0.5.0 dogfood), and the seal
+     artifacts (`subagent.md`, `COMMITTED`) exist only after step 5. Fold the run's
+     own future writes into each expected value; any row whose expected value does
+     not yet hold at the step-3 audit (it materializes at step 4, at seal, or later)
+     ALSO gets the standard tag on its own comment line:
+     `# RECEIVER-TIME expectation: the expect: value is the receiver's; a mid-run (pre-seal) audit sees <Y> — flag only if the pre-seal world contradicts <Y>.`
+     Two audiences, and the receiver's value lives ONLY in the row's `expect:` — the
+     tag points at it rather than restating it (a restated copy is a second copy
+     that can diverge). Both halves are load-bearing: a mid-run Seam-A audit reads
+     the world pre-seal and correctly flags an untagged receiver-time expectation
+     as a mismatch (observed: two rows flagged on the dev-build dogfood — one
+     despite an ad-hoc annotation, one untagged), and a free-form note that mentions
+     two numbers without naming their audiences reads as a self-contradiction at
+     receiver-time (observed, same battery: `expect: 3` inline vs "will read 2
+     DURING this run" one line up).
    - **Annotate what each command does NOT verify** — a clean `curl` 200 on one page
      *reads* like "pipeline healthy"; one `ls` over one of five claimed files reads
      like all five. Per-claim coverage: if the body claims five files, the battery
@@ -307,6 +342,19 @@ evidence). Mark step 1 complete.*
      half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
      actually changed: a gratuitous re-date dirties the tree and can break the clean-tree
      line in your own verification battery.
+   - **Token-grep is not the whole walk.** Also reconcile every MEMORY.md index line's
+     *state claim* ("X pending," "currently vY," "N files awaiting") against the
+     session's end-state — stale state claims match no known-stale token (observed:
+     four stale index lines survived a token-grep de-stale and were caught only by the
+     step-3 audit; the near-miss that motivated this line).
+   - **Frontmatter `description:` fields are second copies — reconcile them by name.**
+     For every memory file this session touched, re-read its YAML `description:`
+     against the body's end-state. A fixed body over an unfixed description is the
+     proven-recurring half-fix: three instances across two consecutive dogfoods, the
+     third introduced BY the very session that fixed the same class in a different
+     file — vigilance does not hold this line; only the walk does. The description is
+     what recall-matching reads first; a stale one mis-routes the next session before
+     the body is ever opened.
 2. **Check MEMORY.md against the harness projection limit.** Executable predicate:
    ```bash
    _MEM="$HOME/.claude/projects/<project-slug>/memory/MEMORY.md"  # resolve the real path
@@ -390,7 +438,7 @@ turns two seams into one seam at double cost:
    { pwd; git branch --show-current 2>/dev/null; echo "root=$_ROOT proj=$_PROJ run=$_RUN"; } > "$_AUDIT_DIR/context.txt"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
-     "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
+     "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Battery rows tagged 'RECEIVER-TIME expectation' are authored for receiver-time: audit them against the tag's pre-seal value, not the row's expect value; a pre-seal state that contradicts the tag's value is still a finding. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
      </dev/null \
      > "$_AUDIT_DIR/codex.md.tmp" \
      2> "$_AUDIT_DIR/codex.stderr.log"
@@ -566,7 +614,9 @@ runs apart.
   unauditable standalone (the measurement pass can only audit what the artifact
   carries; in two audited runs, the majority of codex findings traced to evidence
   living in chat only). Paste the actual outputs: battery results, probe statuses,
-  before/after quotes.
+  before/after quotes — and every `[SPAN-*]` marker line you emitted, verbatim (a
+  marker *claimed* but not embedded is the majority finding class across three
+  audited runs now; the transcript cross-checks the embed).
 - **Cross-worktree writes:** when running from a non-span project, the claude-toolkit
   cross-worktree hook (if installed) blocks Write tool calls into span's repo. The
   sanctioned fallback is a **Bash inline-content write** (the shell construct known

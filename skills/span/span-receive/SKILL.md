@@ -17,13 +17,17 @@ makes this gate MORE necessary, not less.
 evidence under it and a freshness source — or an explicit "inherited, not re-checked."
 
 **Time values come from instruments, never from your head:** any clock time, date, or
-duration you write into a durable file must be appended by the shell (command
-substitution in the write itself), never typed from memory — a receiver documenting a
-time-fabrication catch was observed to invent two NEW times in the same addendum.
-Running `date` and retyping what you saw is not compliance; the retype is the seam.
-Durations belong to the transcript parser, not self-report. Corrections to a wrong
-time are append-only `CORRECTION` lines, followed by a grep for the old value across
-every store touched.
+duration you write into a durable file comes from an instrument THIS turn — a receiver
+documenting a time-fabrication catch was observed to invent two NEW times in the same
+addendum. Times a receiver will compare or sequence (acceptance flips, `CORRECTION`
+lines, banner dates) are appended by the shell (command substitution in the write
+itself). Provenance dates in a Write-tool artifact may be copied verbatim from a `date`
+command run in the same turn (0.5.1 — the Write tool cannot expand `$(date)`; shell-append
+stays preferred wherever the mechanism allows; the seam is a time produced *without* the
+instrument: from memory, an earlier turn, or "adjusted" — and the check is the transcript,
+where the same-turn `date` output must exist and match, not the artifact alone). Durations belong to the transcript parser, not self-report — never
+self-estimate one. Corrections to a wrong time are append-only `CORRECTION` lines,
+followed by a grep for the old value across every store touched.
 
 ## Step 1: Verify world-state THIS session + open canonical docs with evidence
 
@@ -53,8 +57,10 @@ every store touched.
 4. Run the handoff body's verification-command battery, every command, this session.
    Report it **per row** (command → observed → expected → its on-fail action if the
    body names one), never as a bare pass-count headline — "9/9" is an unread marker;
-   the discriminating observation in each row is the evidence. For every row that
-   MISMATCHES, log it at the moment you find it — single-quoted (nothing expands),
+   the discriminating observation in each row is the evidence. Where a row carries a
+   `# RECEIVER-TIME expectation:` tag, the row's `expect:` is the receiver-scoped
+   value and is YOUR expected value — the tag's pre-seal value belongs to the
+   sender's mid-run audit, not to you. For every row that MISMATCHES, log it at the moment you find it — single-quoted (nothing expands),
    run id pasted literally, and `would=` in plain words with **no `]`, `$`, backtick,
    or quote characters** (they truncate or mangle the marker; the parser warns on
    malformed markers rather than crashing, but a mangled marker is lost telemetry):
@@ -110,6 +116,13 @@ every store touched.
    ```
    An unflipped acceptance is how orphaned handoffs get found; bodies without an
    acceptance line (older builds) skip this without comment.
+   **Derive the battery argument, don't summarize it from feel:** `<rows matched>/<rows
+   run>` counts every discriminating command in the body's battery block, and any
+   mismatch — benign or not — is named in a parenthetical appended to the flipped line
+   (cross-check: each mismatched row has its `[SPAN-CATCH seam=battery]` marker; the
+   counts must reconcile). The helper takes the value as a free string and cannot check
+   it — a free-typed clean count over a mismatched battery is marker-substitution inside
+   span's own tooling (observed: `5/5` typed over a 6/7 reality, caught on self-review).
 
 *Output: fill this **evidence skeleton** — a fixed shape so the evidence is supplied, not
 narrated. A prose "I verified everything matched" does not satisfy it; the rows do.*
@@ -265,10 +278,12 @@ project details); only sanitized distillations reach the shipped files via PR.
   is the cross-check for every self-reported field.
 - **Embed the evidence (mandatory):** the file must carry its own proof — the battery
   results table with actual outputs, probe statuses, key quoted lines, before/after
-  excerpts of any fix you made. A feedback file that says "I verified X" without the
+  excerpts of any fix you made, and every `[SPAN-*]` marker line you emitted, verbatim
+  (a marker *claimed* but not embedded is the majority finding class across three
+  audited runs now). A feedback file that says "I verified X" without the
   output reproduces, at the meta level, exactly the marker-substitution failure span
   exists to prevent — and the measurement pass below can only audit what the file
-  carries (in two audited runs, the majority of codex findings traced to evidence
+  carries (in the audited runs, the majority of codex findings traced to evidence
   living in chat only).
 - **Measurement pass (dev mode, recommended):** writing the file at this step makes it
   auditable — run a Seam-A codex pass over the feedback file with the categorial
@@ -276,7 +291,13 @@ project details); only sanitized distillations reach the shipped files via PR.
   self-report missed"). Hand codex BOTH the feedback file path AND the handoff body
   path — without the body it cannot cross-check what the receiver claims to have
   honored. It can run in the background while follow-on work proceeds (observed cost:
-  zero wall-clock). Codex's catch count is span's success metric (PLAN.md); apply its
+  zero wall-clock). **Launch it non-interactively with stdin handled and a timeout** —
+  pipe the prompt via stdin (`timeout 600 codex exec --skip-git-repo-check - <
+  promptfile`) or close stdin (`</dev/null`); an argv-only invocation from a
+  non-interactive shell was observed to HANG silently at "reading additional input
+  from stdin" — a hang, unlike a crash, wastes wall-clock before it is detectable and
+  defeats the launch-plus-one-retry clause until someone notices it stalled. Codex's
+  catch count is span's success metric (PLAN.md); apply its
   findings to the file as corrections, marked as such. **Cost carve-out:** codex bills
   the user's ChatGPT quota. If the user has directed that quota conserved (quote their
   words in the deviation line) or codex is mechanically unavailable (`command -v codex`
