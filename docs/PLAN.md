@@ -1,5 +1,14 @@
 # `span` v1 — system plan
 
+> **⚠️ STATUS (re-dated 2026-07-02, at 0.5.0):** the *doctrine* here — failure-mode
+> taxonomy, philosophy, decisions-not-to-relitigate — remains current and is still
+> cited by later docs. The *command mechanics* are point-in-time: in particular, any
+> flat `~/.claude/audits/<date>-...` audit-path examples were **superseded in 0.5.0**
+> by the per-project/per-run namespace with a committed-artifact protocol (cycle-3
+> found the flat scheme was the corpus's highest-severity defect class — see
+> `cycle3-review.md` §5, C1+C2). The shipped SKILL.md files are the mechanics
+> authority; this doc is the design record.
+
 > `span` is a brand-new context-transition system — the spiritual successor to agent-handoff v1.x (dispensed with). Two skills (`/span-start`, `/span-receive`) bracket a `/clear` / compaction / session-end boundary with structural defenses against the failure modes that make AI-agent handoffs silently break. Designed 2026-06-02, revised 2026-06-03 by Claude (Opus 4.7, 1M) with the CEO. Grounded in 9 corpus data points (#1–#9) + a landscape survey of 11+ existing tools + an adversarial Plan-agent review that caught 5 P1s.
 >
 > **It is `span` v1, not agent-handoff v2.** The corpus historically used "v2" as shorthand for "the brand-new project replacing v1.x"; the final name is `span` and this is its inaugural release. Any remaining "v2" in cited corpus text means "the successor being designed" — read as `span`.
