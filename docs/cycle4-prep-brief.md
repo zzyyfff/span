@@ -180,6 +180,69 @@ this snapshot's date arithmetic.
 - No seam/battery trim on the aggregate 43% number — per-seam yield first (C13);
   marker-substitution on the safety constraint is the named anti-goal.
 - No trusting v2 yield fields until §2's two defects are fixed — the instrument
-  currently under-counts catches and mis-correlates runs.
+  currently under-counts catches and mis-correlates runs. *(RESOLVED 2026-07-02
+  evening: fixed in v0.5.2, history rebuilt under v2.1 — see §7. Bind lifted.)*
 - No self-report durations anywhere — parser only (C-rejected in cycle-3, unchanged).
 - No shipping light-path defaults without C14's floor + labeled-inherited thresholds.
+
+## 7. 2026-07-02 evening addendum — round-4 live validation, v0.5.2 ship record, new watch-list
+
+*(Appended at the v0.5.2 release, same day. "Round 4" = the day's fourth dogfood: the first
+live round trip ON the 0.5.2-dev build — sender transcript `f34f9a9b…`, receiver `ecc248ff…`.)*
+
+**Round-4 verdict: QUIET — the §2 fixes hold live.** Both transcripts parsed with v2.1:
+
+- **Run-id recovery:** sender span-start row `run=20260702T202158-4238-1521b7`, receiver row
+  `run=20260702T210626-26634-c2ba59` with `link_run_id` joining back to the sender — real ids
+  end to end; history 124 rows, 0 `$`-form.
+- **Ghost coalescing:** the sender transcript contains the ghost-prone `/model` → `/span-start`
+  open; exactly ONE span-start row parsed.
+- **Catch attribution:** catches joined to the right runs session-wide (1 → the span-start,
+  7 → the prior receive); 7 foreign embedded markers correctly orphaned, not misattributed.
+
+**Released as v0.5.2 the same evening** (CEO quiet-round gate; dev-build window #2 closed at
+the tag checkout). Consequence for §6: the "no trusting v2 yield fields" bind is lifted —
+yield fields are trustworthy from the v2.1 rebuild onward.
+
+**Two candidates investigated at release time and RESOLVED (measured, not guessed):**
+
+1. *"No usable timestamp" warnings are noise, not signal loss.* Census over both round-4
+   transcripts: the untimestamped events are 100% non-temporal harness metadata lines
+   (`custom-title`, `mode`, `last-prompt`, `file-history-snapshot` — every instance of each);
+   every temporal type (assistant/user/attachment/system) has 100% timestamp coverage
+   (sender: 208 untimestamped = 60+60+59+29 across exactly those four types). Unattended-time
+   numbers unaffected. Cycle-4 nit: exclude known non-temporal types from the warning's count
+   so it fires only on genuine coverage holes.
+2. *Malformed-marker rate does not justify an emission helper yet.* Corpus scan at release:
+   exactly 1 malformed marker (the known `…180155` case) against ~26 total (17 catches +
+   2 near-misses + 6 real-id META rows). Single occurrence — watch; re-census at cycle-4.
+
+**New watch-list (single occurrences from round 4 — queued, deliberately not acted on):**
+
+- *links-edge-conflation* — the round-4 receiver report called a `links=` chain "fully
+  resolved" where one edge was same-transcript adjacency, not a recorded `links=` field;
+  caught by the receiver's own codex measurement pass, corrected in-file, logged as a
+  `[SPAN-CATCH … class=links-chain-overstated]`. If it recurs: one span-receive line
+  distinguishing recorded `links=` edges from adjacency.
+- *Dangling cross-reference* in a sender body ("READ FIRST 7" where the block has 1–6) —
+  renumber hazard in hand-authored bodies; the referenced content existed in three other
+  stores, nothing lost.
+- *Battery artifact-set rows phrased as exact sets* — a benign extra (`codex.stderr.log`)
+  reads as a near-mismatch; phrase artifact-set expectations as "at least these files".
+- *Receiver `effort=unknown`* while the sender's was exposed — harness-surface asymmetry in
+  SPAN-META population; degrades per-tier comparisons (§4) if it persists.
+- *Window-state doc set* (flagged by both round-3 and round-4 senders; exercised AGAIN at
+  this release's window-close): dev-build-window open/close is a high-re-stale-frequency
+  fact — the same ~4 docs re-stale at every transition (release-model, cycle3-record,
+  MEMORY.md index, the current handoff body). Candidate: a fixed transition checklist naming
+  the doc set, rather than grep + audit re-discovering it each time.
+
+**§5.1 second datapoint:** the round-4 receive session repeats the mixed-model pattern
+(receive on Opus 4.8 → post-receive ship work on Fable 5, one transcript). Attribution rule
+still undecided; the parser stamps the majority model per window; JSON `models` carries the
+per-model split.
+
+**Feedback-review record:** the 4 round-3/round-4 files (v051-release sender+receiver,
+052dev sender+receiver) maintainer-reviewed this evening. Every SEV≥2 item had already been
+actioned in PR #23; the remainder is the watch-list above. Archived to `reviewed/`;
+recorded via `--record-review` as `0.5.2 (round-4 quiet → v0.5.2 shipped)`.
