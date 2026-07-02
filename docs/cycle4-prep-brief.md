@@ -73,7 +73,8 @@ decisions will lean on. Hardening these is prep-priority 1.
 
 > **§2 ADDENDUM (2026-07-02, post-third-dogfood maintainer review — root cause
 > RESHAPED; fixes shipped to the dev branch as parser v2.1, see CHANGELOG
-> "Unreleased (0.5.2-dev)"):**
+> "0.5.2 — 2026-07-02" — section renamed from "Unreleased (0.5.2-dev)" at the
+> same-day release roll):**
 > 1. Finding 1's diagnosis above is WRONG in its mechanism. The writers did NOT
 >    fail to paste — the day-3 sender pasted correctly and still produced a
 >    `$_RUN` row. Actual mechanism: mint + echo in ONE Bash call (the skill
@@ -146,7 +147,9 @@ escalate on trigger). From cycle-3 review + the two 2026-07-02 dogfoods:
   candidate, with the measurement-pass carve-out above.
 - **Model-tier axis:** Fable receive median 3m45s vs Opus 4m57s (small n) — if a tier
   is systematically faster at equal catch yield, tier choice is a cheaper lever than
-  step trimming. Needs per-tier catch data (blocked on §2 fixes).
+  step trimming. Needs per-tier catch data (was blocked on §2 fixes — *unblocked
+  2026-07-02 evening by v0.5.2/v2.1, see §7; the remaining blocker is the §5.1
+  mixed-model attribution rule, not the instrument*).
 
 Gate (unchanged from cycle-3, C13/C14): instrumentation accumulating + sampling-floor
 design + **~60 clean instrumented runs** before validation claims. **Arithmetic:**
@@ -168,7 +171,11 @@ this snapshot's date arithmetic.
    has NOT fired: today's recurrence was the *frontmatter-description* class (now a
    0.5.1 walk item), not index-line state claims. Status: armed, not fired.
 3. **Marker-emission hardening** (§2.1) — wording vs parser-guard vs both; and whether
-   catch attribution joins on run-id across the whole session (§2.2).
+   catch attribution joins on run-id across the whole session (§2.2). *(Parser half
+   RESOLVED 2026-07-02 evening — v0.5.2/v2.1 shipped the parser guard AND the
+   session-wide run-id join, see §7. Still open: whether any skill-WORDING hardening
+   is also warranted — noting the §2 addendum's warning that same-call emission is
+   the cause, not a cure.)*
 4. **Issue #9** (worktree-aware handoffs) — vNext, cycle-3 deferral trigger unchanged.
 5. **Issue #6** (pre-public checklist; LICENSE) — CEO business decision, pre-public
    gate; not a cycle-4 engineering item but blocks any public sharing of shipped docs.
