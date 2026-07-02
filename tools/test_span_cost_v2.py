@@ -64,12 +64,12 @@ def tool_result_event(text, minute, second=0, tid="tu1"):
 
 
 def analyze(events):
-    bad = sc.errored_tool_ids(events)
-    runs = [
-        sc.analyze_run(events, skill, i, j, "/synthetic/fake-session.jsonl", 120.0, 1800.0, bad)
-        for skill, i, j in sc.find_runs(events, bad)
-    ]
+    runs, _ = sc.analyze_events(events, "/synthetic/fake-session.jsonl", 120.0, 1800.0)
     return runs
+
+
+def analyze_with_orphans(events):
+    return sc.analyze_events(events, "/synthetic/fake-session.jsonl", 120.0, 1800.0)
 
 
 def main():
@@ -94,7 +94,7 @@ def main():
     ok(len(runs) == 1, "window 1: one run detected")
     r = runs[0]
     ok(r["schema_version"] == 2, "schema_version == 2")
-    ok(r["parser_version"] == "2.0", "parser_version == '2.0'")
+    ok(r["parser_version"] == "2.1", "parser_version == '2.1'")
     ok(r["run_id"] == "r-abc123", "META run_id", repr(r["run_id"]))
     ok(r["span_version"] == "0.5.0", "META span_version (out-of-order keys)", repr(r["span_version"]))
     ok(r["effort"] == "high", "META effort", repr(r["effort"]))
@@ -128,6 +128,219 @@ def main():
     ok(all(r2[k] is None for k in ("run_id", "span_version", "effort", "tier", "link_run_id", "span_meta_raw")),
        "no markers: nullable fields all None")
     ok(not any("malformed" in w for w in r2["warnings"]), "no markers: no malformed warning")
+
+    # ---- v2.1 defect #1: same-call mint+echo — command string is unexpanded ($_RUN),
+    # tool_result is expanded; the expanded output must win (2026-07-02 dogfood #3:
+    # v2.0 recorded literal '$_RUN' from the command string despite correct output)
+    mint_cmd = ('_RUN="$(date +%Y%m%dT%H%M%S)-$$-x" && echo "[SPAN-META run=$_RUN '
+                'links=r-sender9 version=$(git describe --tags) effort=high tier=full]"')
+    expanded = ("[SPAN-META run=20260702T999999-1-abcdef links=r-sender9 "
+                "version=v0.5.1 effort=high tier=full]")
+    events3 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(mint_cmd, 1, tid="tu-m3"),
+        tool_result_event(expanded, 1, 30, tid="tu-m3"),
+        user_text("looks good", 5),
+    ]
+    r3 = analyze(events3)[0]
+    ok(r3["run_id"] == "20260702T999999-1-abcdef",
+       "same-call mint+echo: expanded tool_result wins over unexpanded command", repr(r3["run_id"]))
+    ok(r3["span_version"] == "v0.5.1",
+       "same-call mint+echo: version from expanded output, not $(git ...)", repr(r3["span_version"]))
+    ok(r3["link_run_id"] == "r-sender9", "same-call mint+echo: links intact", repr(r3["link_run_id"]))
+    ok(not any("template/unexpanded" in w for w in r3["warnings"]),
+       "recovered META: no template-only warning", json.dumps(r3["warnings"]))
+
+    # ---- v2.1 defect #1b: marker NEVER expanded (single-quoted echo, id not pasted) —
+    # identity unrecoverable, said out loud; catch with unexpanded run= still window-attributes
+    events4 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=$_RUN links=$_LINK version=$_V effort=high tier=full]'", 1, tid="tu-m4"),
+        tool_result_event("[SPAN-META run=$_RUN links=$_LINK version=$_V effort=high tier=full]", 1, 30, tid="tu-m4"),
+        bash_event("echo '[SPAN-CATCH run=$_RUN seam=A class=real-finding would=lost the plot]'", 2, tid="tu-c4"),
+        tool_result_event("[SPAN-CATCH run=$_RUN seam=A class=real-finding would=lost the plot]", 2, 30, tid="tu-c4"),
+        user_text("ok", 5),
+    ]
+    r4 = analyze(events4)[0]
+    ok(r4["run_id"] is None, "never-expanded META: run_id stays None (no '$_RUN' pollution)",
+       repr(r4["run_id"]))
+    ok(any("template/unexpanded" in w for w in r4["warnings"]),
+       "never-expanded META: template-only warning present", json.dumps(r4["warnings"]))
+    ok(r4["catch_count"] == 1 and r4["catches"][0]["class"] == "real-finding",
+       "catch with unexpanded run= still attributes by window", json.dumps(r4["catches"]))
+    ok(r4["catches"][0]["in_window"] is True and r4["catches"][0]["marker_run_id"] == "$_RUN",
+       "window-fallback catch carries marker_run_id + in_window", json.dumps(r4["catches"]))
+    ok(any("unexpanded run=" in w for w in r4["warnings"]),
+       "unexpanded run= fallback is warned", json.dumps(r4["warnings"]))
+
+    # ---- v2.1: skill-text templates seen via grep/Read results never become data
+    events5 = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event("grep -n 'SPAN-CATCH' skills/span-receive/SKILL.md", 1, tid="tu-g5"),
+        tool_result_event(
+            "echo '[SPAN-CATCH run=<pasted-run-id> seam=battery class=<kebab-word> would=<plain words>]'",
+            1, 30, tid="tu-g5"),
+        user_text("ok", 5),
+    ]
+    r5 = analyze(events5)[0]
+    ok(r5["catch_count"] == 0, "skill-text catch template via grep: not counted as a catch")
+    ok(any("template-form" in w for w in r5["warnings"]),
+       "skill-text template in window: counted in template warning", json.dumps(r5["warnings"]))
+
+    # ---- v2.1 defect #3: typed wrapper + its own Skill call = ONE run, earliest start
+    # (v2.0: a ~12s zero-token ghost run + the real run — polluted history counts)
+    def skill_event(skill, minute, second=0):
+        return {
+            "type": "assistant", "timestamp": ts(minute, second),
+            "requestId": f"req-sk-{minute}-{second}",
+            "message": {"model": "test-model", "usage": {"output_tokens": 3, "input_tokens": 2},
+                        "content": [{"type": "tool_use", "name": "Skill",
+                                     "id": f"sk-{minute}-{second}", "input": {"skill": skill}}]},
+        }
+    events6 = [
+        user_text("<command-name>/span-start</command-name>", 0),      # wrapper (start A)
+        skill_event("span-start", 0, 15),                                # its Skill call (start A')
+        bash_event("echo working", 1, tid="tu-w6"),
+        user_text("thanks", 5),                                          # closes run 1
+        user_text("<command-name>/span-receive</command-name>", 10),     # a genuinely new run
+        bash_event("echo receiving", 11, tid="tu-w6b"),
+        user_text("done", 15),
+    ]
+    runs6 = analyze(events6)
+    ok(len(runs6) == 2, "ghost coalescing: wrapper+Skill = one run; real second run kept",
+       f"got {len(runs6)}: {[x['skill'] for x in runs6]}")
+    ok(runs6[0]["skill"] == "span-start" and runs6[0]["started_at"] == "2026-07-02T10:00:00+00:00",
+       "coalesced run starts at the wrapper (earliest)", runs6[0]["started_at"])
+    ok(runs6[1]["skill"] == "span-receive", "second run detected independently")
+    # different skills back-to-back (no human prompt between) must NOT coalesce
+    events6b = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        skill_event("span-receive", 0, 15),
+        user_text("done", 5),
+    ]
+    ok(len(analyze(events6b)) == 2, "different-skill adjacent starts do not coalesce")
+    # the ghost class OBSERVED 2026-07-02: /span-start typed, user immediately runs
+    # /model (a human prompt!) and re-types /span-start 15s later — the first start
+    # saw ZERO assistant events and is superseded, not a separate 12s zero-token run
+    events6c = [
+        user_text("<command-name>/span-start</command-name>", 0),        # abandoned
+        user_text("<command-name>/model</command-name>", 0, 10),          # human prompt between
+        user_text("<local-command-stdout>Set model to Opus</local-command-stdout>", 0, 12),
+        user_text("<command-name>/span-start</command-name>", 0, 15),     # the real invocation
+        bash_event("echo '[SPAN-META run=r-run6c version=v0.5.1 effort=high tier=full links=none]'",
+                   1, tid="tu-m6c"),
+        user_text("thanks", 5),
+    ]
+    runs6c = analyze(events6c)
+    ok(len(runs6c) == 1, "abandoned start (zero assistant events) superseded by re-invocation",
+       f"got {len(runs6c)}")
+    ok(runs6c[0]["started_at"] == "2026-07-02T10:00:15+00:00",
+       "superseded ghost: surviving run starts at the re-invocation", runs6c[0]["started_at"])
+    ok(any("superseded" in w for w in runs6c[0]["warnings"]),
+       "superseded ghost: said out loud on the surviving run", json.dumps(runs6c[0]["warnings"]))
+    # an abandoned start with NO re-invocation stays visible (never silently dropped)
+    events6d = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        user_text("never mind", 3),
+    ]
+    ok(len(analyze(events6d)) == 1, "abandoned start without re-invocation is kept")
+
+    # ---- v2.1 defect #2: post-window catch/near-miss joins its run by run-id;
+    # foreign-id markers outside every window are orphans, attributed nowhere
+    events7 = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-recv7 links=r-sender9 version=v0.5.1 effort=high tier=full]'",
+                   1, tid="tu-m7"),
+        user_text("assess the run please", 5),                            # closes the window
+        bash_event("echo '[SPAN-CATCH run=r-recv7 seam=measurement class=late-finding "
+                   "would=found after the window closed]'", 8, tid="tu-c7"),
+        tool_result_event("[SPAN-CATCH run=r-recv7 seam=measurement class=late-finding "
+                          "would=found after the window closed]", 8, 30, tid="tu-c7"),
+        bash_event("echo '[SPAN-NEARMISS run=r-recv7 class=late-nm caught_by=review "
+                   "would=nearly shipped it]'", 9, tid="tu-n7"),
+        # embedded copy of ANOTHER session's catch, read from a feedback file post-window:
+        tool_result_event("[SPAN-CATCH run=r-other-session seam=A class=foreign "
+                          "would=belongs to another transcript]", 10, 0, tid="tu-r7"),
+    ]
+    runs7, orphans7 = analyze_with_orphans(events7)
+    ok(len(runs7) == 1, "defect-2 fixture: one run")
+    r7 = runs7[0]
+    ok(r7["catch_count"] == 1 and r7["catches"][0]["class"] == "late-finding",
+       "post-window catch joined by run-id (v2.0 dropped it)", json.dumps(r7["catches"]))
+    ok(r7["catches"][0]["in_window"] is False, "post-window catch flagged in_window=false")
+    ok(r7["near_miss_count"] == 1 and r7["near_misses"][0]["in_window"] is False,
+       "post-window near-miss joined by run-id too", json.dumps(r7["near_misses"]))
+    ok(orphans7 == 1, "foreign-id marker outside windows = orphan, not attributed", str(orphans7))
+
+    # ---- v2.1: same raw marker echoed AND later embedded in a heredoc write counts once
+    events8 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-run8 version=v0.5.1 effort=high tier=full links=none]'",
+                   1, tid="tu-m8"),
+        bash_event("echo '[SPAN-CATCH run=r-run8 seam=A class=once would=counted exactly once]'",
+                   2, tid="tu-c8"),
+        tool_result_event("[SPAN-CATCH run=r-run8 seam=A class=once would=counted exactly once]",
+                          2, 30, tid="tu-c8"),
+        bash_event("cat >> feedback.md <<'EOF'\nmarkers:\n"
+                   "[SPAN-CATCH run=r-run8 seam=A class=once would=counted exactly once]\nEOF",
+                   3, tid="tu-h8"),
+        user_text("ok", 6),
+    ]
+    r8 = analyze(events8)[0]
+    ok(r8["catch_count"] == 1, "echo + result + heredoc embed of same raw = one catch",
+       json.dumps(r8["catches"]))
+
+    # ---- codex finding 2: a foreign marker READ from a file (grep/Read output) must
+    # never become this run's META nor window-attach as this run's catch
+    events9 = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        # grep output arrives FIRST in the window — a clean, well-formed foreign META+catch
+        bash_event("grep -rn 'SPAN' old-feedback.md", 1, tid="tu-g9"),
+        tool_result_event("[SPAN-META run=r-foreign version=v0.4.0 effort=low tier=full links=none]\n"
+                          "[SPAN-CATCH run=r-foreign-b seam=A class=stolen would=someone elses catch]",
+                          1, 30, tid="tu-g9"),
+        # the run's own mint+echo comes later
+        bash_event("echo '[SPAN-META run=r-own9 version=v0.5.1 effort=high tier=full links=none]'",
+                   2, tid="tu-m9"),
+        user_text("ok", 5),
+    ]
+    r9 = analyze(events9)[0]
+    ok(r9["run_id"] == "r-own9",
+       "foreign META in grep output never becomes the run's identity", repr(r9["run_id"]))
+    ok(r9["catch_count"] == 0,
+       "foreign catch READ mid-window (unmatched id, result channel) is not window-attached",
+       json.dumps(r9["catches"]))
+    # a window with ONLY read-in markers stays identity-less rather than adopting them
+    events9b = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event("cat old-feedback.md", 1, tid="tu-c9b"),
+        tool_result_event("[SPAN-META run=r-foreign version=v0.4.0 effort=low tier=full links=none]",
+                          1, 30, tid="tu-c9b"),
+        user_text("ok", 5),
+    ]
+    r9b = analyze(events9b)[0]
+    ok(r9b["run_id"] is None, "window with only READ-in META: identity stays null, not foreign",
+       repr(r9b["run_id"]))
+
+    # ---- codex finding 3: the SAME raw fallback marker emitted in TWO runs' windows
+    # counts once in EACH (dedup is per emission target, not global per raw)
+    dup_cmd = "echo '[SPAN-CATCH run=$_X seam=A class=repeat would=same words twice]'"
+    dup_out = "[SPAN-CATCH run=$_X seam=A class=repeat would=same words twice]"
+    events10 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(dup_cmd, 1, tid="tu-d10a"),
+        tool_result_event(dup_out, 1, 30, tid="tu-d10a"),
+        user_text("first done", 5),
+        user_text("<command-name>/span-start</command-name>", 10),
+        bash_event(dup_cmd, 11, tid="tu-d10b"),
+        tool_result_event(dup_out, 11, 30, tid="tu-d10b"),
+        user_text("second done", 15),
+    ]
+    runs10 = analyze(events10)
+    ok(len(runs10) == 2, "finding-3 fixture: two runs")
+    ok(runs10[0]["catch_count"] == 1 and runs10[1]["catch_count"] == 1,
+       "identical raw catch emitted in two windows counts in both runs",
+       json.dumps([runs10[0]["catch_count"], runs10[1]["catch_count"]]))
 
     # ---- v1 rows stay loadable; dedup key unchanged
     v1_row = {"schema_version": 1, "session_id": "s1", "skill": "span-start",
@@ -196,6 +409,53 @@ def main():
         # near_miss_count=1 started AFTER the review → backlog is exactly 1
         ok("near-miss backlog: 1 v2 run(s)" in out and "2 history row(s) read" in out,
            "near-miss backlog reads mixed v1/v2 history", out)
+
+    # ---- v2.1 --rebuild-history (visited-set rule, codex finding 1): the fresh
+    # scan owns only transcripts it VISITED; rows for unvisited transcripts —
+    # deleted OR merely outside a partial scan — are carried forward (tagged);
+    # backup taken; empty scan refused
+    with tempfile.TemporaryDirectory() as td:
+        visited_t = os.path.join(td, "visited-session.jsonl")
+        unvisited_t = os.path.join(td, "alive-but-unvisited-session.jsonl")
+        open(visited_t, "w").close()
+        open(unvisited_t, "w").close()  # exists on disk but NOT in this scan
+        hist2 = os.path.join(td, "hist2.jsonl")
+        stale_row = {"schema_version": 2, "session_id": "visited-session", "skill": "span-start",
+                     "started_at": "2026-07-01T00:00:00+00:00", "run_id": "$_RUN",
+                     "transcript": visited_t}
+        live_unvisited_row = {"schema_version": 2, "session_id": "alive-but-unvisited-session",
+                              "skill": "span-start", "started_at": "2026-06-20T00:00:00+00:00",
+                              "run_id": "r-keepme", "transcript": unvisited_t}
+        gone_row = {"schema_version": 1, "session_id": "gone-session", "skill": "span-receive",
+                    "started_at": "2026-05-01T00:00:00+00:00",
+                    "transcript": os.path.join(td, "deleted-session.jsonl")}
+        with open(hist2, "w") as f:
+            f.write(json.dumps(stale_row) + "\n")
+            f.write(json.dumps(live_unvisited_row) + "\n")
+            f.write(json.dumps(gone_row) + "\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = sc.rebuild_history(hist2, [r], visited={os.path.abspath(visited_t)})
+        ok(rc == 0, "--rebuild-history exits 0 on a non-empty scan")
+        rows = [json.loads(x) for x in open(hist2)]
+        by_sid = {x.get("session_id"): x for x in rows}
+        ok(len(rows) == 3, "rebuild: scan row + 2 carried rows (visited stale row dropped)",
+           json.dumps(sorted(by_sid)))
+        ok(rows[0]["run_id"] == "r-abc123", "rebuild: fresh scan row written", rows[0].get("run_id"))
+        ok(by_sid["alive-but-unvisited-session"].get("carried_forward") is True,
+           "rebuild: live-but-UNVISITED transcript row carried (partial scan loses nothing)",
+           json.dumps(by_sid.get("alive-but-unvisited-session")))
+        ok(by_sid["gone-session"].get("carried_forward") is True,
+           "rebuild: deleted-transcript row carried forward, tagged")
+        ok("visited-session" not in by_sid,
+           "rebuild: no '$_RUN' rows survive for transcripts this scan re-parsed")
+        backups = [n for n in os.listdir(td) if n.startswith("hist2.jsonl.bak-")]
+        ok(len(backups) == 1, "rebuild: prior file backed up", json.dumps(backups))
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = sc.rebuild_history(hist2, [], visited=set())
+        ok(rc == 1 and "refusing" in buf.getvalue(), "rebuild with zero runs is refused")
+        ok(len([json.loads(x) for x in open(hist2)]) == 3, "refused rebuild leaves file untouched")
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
