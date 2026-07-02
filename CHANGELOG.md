@@ -38,18 +38,34 @@ significance. Skill behavior is untouched — these are measurement-layer fixes.
 
 ### Added
 - **`--rebuild-history FILE`** (requires `--scan`): replaces the history file with the
-  fresh scan (backed up first, atomic rename), carrying forward only rows whose
-  transcript no longer exists on disk (tagged `carried_forward: true`). Needed because a
-  parser fix changes what rows look like and `--append-history`'s dedup key would
-  duplicate re-derived runs rather than correct them. Refuses to run on a zero-run scan.
+  fresh scan (backed up first, atomic rename), carrying forward every old row whose
+  transcript this scan did not re-parse — deleted from disk OR outside the scan root —
+  tagged `carried_forward: true` (the visited-set rule; a first draft carried only
+  deleted-transcript rows, so a partial scan would have silently dropped live rows —
+  codex adversarial-review finding 1, fixed before merge). Needed because a parser fix
+  changes what rows look like and `--append-history`'s dedup key would duplicate
+  re-derived runs rather than correct them. Refuses to run on a zero-run scan.
   Executed 2026-07-02: 124 rows (was 122), zero `$_RUN` rows remain, all three same-day
   sender→receiver `links=` chains resolve, backup kept.
-- Tests: 65 assertions (was 32; both counts from the suite's own PASS counter /
-  `grep -c 'ok('` minus the definition — a first-draft "was 38" was a hand-typed
-  miscount caught by re-deriving, same failure class the 0.5.1 entry records) —
-  regression fixtures for all three defects are modeled on the real transcripts that
-  exposed them; `analyze_events()` is now the single pipeline shared by `main()` and
-  the tests.
+- Tests: 71 assertions (was 32; both counts from the suite's own PASS counter —
+  a first-draft "was 38" was a hand-typed miscount caught by re-deriving, same failure
+  class the 0.5.1 entry records) — regression fixtures for all three defects are
+  modeled on the real transcripts that exposed them, plus fixtures pinning each
+  adversarial-review finding; `analyze_events()` is now the single pipeline shared by
+  `main()` and the tests.
+
+### Adversarial review (codex, cross-model) — 3 MAJOR findings, all real, all fixed pre-merge
+1. `--rebuild-history` carried only deleted-transcript rows, so a PARTIAL `--scan`
+   silently dropped live rows it didn't re-derive → visited-set rule (carry everything
+   this scan did not re-parse).
+2. The echo-result channel test (`'SPAN-' in command`) let `grep`/Read output rank as
+   authoritative — a foreign META read from a file could become a run's identity, and
+   read-in foreign catches could window-attach → emission channels are now
+   `MARKER_RE`-matched commands and their outputs; plain 'result' text never supplies
+   META and never window-attaches (id-join or orphan only).
+3. Transcript-global raw dedup collapsed an identical fallback marker emitted in two
+   different runs into one count → dedup is per (raw, attribution target); invalid/
+   template/orphan counting stays once-per-raw.
 
 ### Measurement notes
 - parser_version `2.1`; schema_version stays 2 (additive-only holds — new keys only).

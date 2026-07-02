@@ -269,10 +269,12 @@ def _is_template_value(v):
 def _marker_hits(events, lo, hi):
     """Yield (idx, source, raw, kind, fields, ts_iso) for every span-marker
     occurrence in events[lo:hi], in event order. source is 'echo-result' (the
-    tool_result of a Bash call whose command itself contains a span marker —
-    i.e. the expanded output of the marker echo), 'command' (a Bash tool-call
-    command string), or 'result' (any other tool_result text, e.g. a grep or a
-    Read of a file that embeds markers). No dedup here — callers dedup by raw."""
+    tool_result of a Bash call whose command string itself contains a COMPLETE
+    span marker — i.e. the expanded output of a marker echo/embed; a mere
+    mention like `grep -n 'SPAN-META'` does NOT qualify), 'command' (a Bash
+    tool-call command string), or 'result' (any other tool_result text, e.g. a
+    grep or a Read of a file that embeds markers — an OBSERVATION channel,
+    never an emission channel). No dedup here — callers dedup as needed."""
     bash_cmd_by_tid = {}
     for k in range(lo, hi):
         for name, inp, tid in tool_uses(events[k]):
@@ -287,7 +289,9 @@ def _marker_hits(events, lo, hi):
         ]
         for tid, text in tool_result_texts_tid(ev):
             cmd = bash_cmd_by_tid.get(tid) if isinstance(tid, str) else None
-            texts.append(("echo-result" if cmd and "SPAN-" in cmd else "result", text))
+            texts.append(
+                ("echo-result" if cmd and MARKER_RE.search(cmd) else "result", text)
+            )
         if not texts:
             continue
         t = parse_ts(ev)
@@ -301,8 +305,11 @@ def extract_meta(events, start, end):
     """Pick the run's SPAN-META from its window (identity is window-scoped).
     Returns (fields_or_None, raw_or_None, malformed_count, template_only_seen).
 
-    Selection (v2.1): among non-template candidates, best channel wins
-    (echo-result > command > result); within a channel, first wins. A candidate
+    Selection (v2.1): EMISSION channels only — 'echo-result' (expanded output
+    of the run's own marker echo, best) then 'command' (a fully-pasted echo
+    command). Plain 'result' text (grep/Read of marker-bearing files) is an
+    observation, never this run's identity — a foreign META read from a file
+    must not become this run's run_id (codex review finding 2). A candidate
     with any template-form identity value (run=$_RUN, version=$(git ...),
     effort=<effort-or-unknown>) is skipped — the expanded twin of a same-call
     mint+echo is preferred over its unexpanded command string, which is the
@@ -314,6 +321,8 @@ def extract_meta(events, start, end):
         if kind != "SPAN-META" or raw in seen_raw:
             continue
         seen_raw.add(raw)
+        if src == "result":
+            continue  # observation channel: file/grep content, not this run's emission
         present = META_KEYS & fields.keys()
         if not present:
             malformed += 1
@@ -335,15 +344,20 @@ def attribute_markers(events, run_specs, runs):
     catches/near_misses lists and counts, appends per-run warnings, and
     returns the transcript's orphan count.
 
-    Rules, in order, for each deduplicated well-formed marker:
+    Rules, in order, for each well-formed marker:
     - run= equals a run's recovered run_id → that run, wherever the marker
       sits (attribution window is the session; the COST window is unchanged).
-    - otherwise, marker inside a run's cost window → that run (v2.0 fallback;
-      covers markers whose run= is missing/unexpanded and runs whose META was
-      lost — and yes, an embedded foreign marker read mid-window would land
-      here, which is why orientation doesn't read feedback files).
-    - otherwise → orphan: counted, attributed nowhere (embedded copies of
-      other sessions' markers, read post-run during review).
+    - otherwise, marker EMITTED (echo command / echo output — never a plain
+      file-read 'result') inside a run's cost window → that run (v2.0
+      fallback; covers markers whose run= is missing/unexpanded and runs
+      whose META was lost). A foreign marker merely READ mid-window stays
+      un-attributed (codex review finding 2).
+    - otherwise → orphan: counted once per raw string, attributed nowhere
+      (embedded copies of other sessions' markers, read during review).
+    Dedup is per (raw, attribution target), not per raw alone: the echo
+    command, its tool_result, and any feedback-file embed of ONE emission
+    collapse to one count, while the same raw string legitimately emitted in
+    TWO different runs' windows counts in both (codex review finding 3).
     Template-form markers (placeholder seam/class/caught_by) and markers with
     required keys missing are counted per containing window, never attributed."""
     id_to_run = {}
@@ -363,32 +377,45 @@ def attribute_markers(events, run_specs, runs):
         for _ in runs
     ]
     orphans = 0
-    seen_raw = set()
-    for k, _, raw, kind, fields, ts_iso in _marker_hits(events, 0, len(events)):
-        if kind == "SPAN-META" or raw in seen_raw:
+    seen_pairs = set()   # (raw, target_index) — one count per emission per target
+    seen_invalid = set() # raw — malformed/template/orphan counted once per raw
+    for k, src, raw, kind, fields, ts_iso in _marker_hits(events, 0, len(events)):
+        if kind == "SPAN-META":
             continue
-        seen_raw.add(raw)
         widx = window_index(k)
         required = {"seam", "class"} if kind == "SPAN-CATCH" else {"class", "caught_by"}
         if not (required <= fields.keys()):
-            if widx is not None:
-                per_run[widx]["malformed"] += 1
+            if raw not in seen_invalid:
+                seen_invalid.add(raw)
+                if widx is not None:
+                    per_run[widx]["malformed"] += 1
             continue
         if any(_is_template_value(fields[key]) for key in required):
-            if widx is not None:
-                per_run[widx]["template"] += 1
+            if raw not in seen_invalid:
+                seen_invalid.add(raw)
+                if widx is not None:
+                    per_run[widx]["template"] += 1
             continue
         mrid = fields.get("run")
         run_usable = isinstance(mrid, str) and mrid and not _is_template_value(mrid)
+        unexpanded_fallback = False
         if run_usable and mrid in id_to_run:
             target = id_to_run[mrid]
-        elif widx is not None:
+        elif widx is not None and src != "result":
+            # emission channels only — a marker READ from a file mid-window is
+            # someone else's marker, not this run's
             target = widx
-            if isinstance(mrid, str) and "$" in mrid:
-                per_run[widx]["unexpanded_run"] += 1
+            unexpanded_fallback = isinstance(mrid, str) and "$" in mrid
         else:
-            orphans += 1
+            if raw not in seen_invalid:
+                seen_invalid.add(raw)
+                orphans += 1
             continue
+        if (raw, target) in seen_pairs:
+            continue
+        seen_pairs.add((raw, target))
+        if unexpanded_fallback:
+            per_run[target]["unexpanded_run"] += 1
         obj = {
             "class": fields["class"],
             "would": fields.get("would", ""),
@@ -941,12 +968,14 @@ def main(argv=None):
                     help="append one JSON line per NEW run to FILE (runs already in FILE are "
                          "skipped, keyed by session+skill+start)")
     ap.add_argument("--rebuild-history", metavar="FILE",
-                    help="REPLACE FILE with this scan's runs (requires --scan of the full "
-                         "corpus): backs up FILE first, then writes scan results plus any old "
-                         "rows whose transcript no longer exists on disk (carried forward, "
-                         "tagged carried_forward=true). Use after a parser fix changes what "
-                         "rows look like — --append-history would duplicate re-derived runs "
-                         "under their corrected keys instead of correcting them")
+                    help="REPLACE FILE with this scan's runs (requires --scan): backs up "
+                         "FILE first, then writes scan results plus every old row whose "
+                         "transcript this scan did NOT re-parse (deleted from disk or "
+                         "outside the scan root — carried forward, tagged "
+                         "carried_forward=true; a partial scan never silently drops live "
+                         "rows). Use after a parser fix changes what rows look like — "
+                         "--append-history would duplicate re-derived runs under their "
+                         "corrected keys instead of correcting them")
     ap.add_argument("--check-triggers", action="store_true",
                     help="print review-debt status (NOMINAL|CAUTION|EXHAUSTED) and exit 0; "
                          "informational only, never blocks")
@@ -985,6 +1014,7 @@ def main(argv=None):
         ap.error("give transcript path(s) or --scan DIR")
 
     runs, parsed, empty = [], 0, 0
+    visited = set()  # abspaths this scan actually re-parsed (rebuild carry rule)
     for path in paths:
         if not os.path.isfile(path):
             print(f"⚠ not a file, skipped: {path}", file=sys.stderr)
@@ -995,6 +1025,7 @@ def main(argv=None):
             print(f"⚠ unreadable, skipped: {path} ({e})", file=sys.stderr)
             continue
         parsed += 1
+        visited.add(os.path.abspath(path))
         path_runs, orphans = analyze_events(
             events, path, args.idle_threshold, args.suspect_gap
         )
@@ -1040,18 +1071,21 @@ def main(argv=None):
         )
 
     if args.rebuild_history:
-        return rebuild_history(args.rebuild_history, runs)
+        return rebuild_history(args.rebuild_history, runs, visited)
 
     return 0
 
 
-def rebuild_history(hist_path, runs):
-    """--rebuild-history: replace the history file with this scan's runs, carrying
-    forward old rows whose transcript is gone from disk (they cannot be re-derived;
-    Claude Code prunes old transcripts). Rows whose transcript still exists are NOT
-    carried — the fresh scan is authoritative for them (that is the point: corrected
-    run ids, joined catches, coalesced ghosts). The old file is backed up first;
-    the new file is written to a temp path and atomically renamed."""
+def rebuild_history(hist_path, runs, visited):
+    """--rebuild-history: replace the history file with this scan's runs. Old rows
+    are carried forward unless their transcript was VISITED by this scan — for a
+    visited transcript the fresh parse is authoritative (corrected run ids, joined
+    catches, coalesced ghosts — including finding FEWER runs than before). Rows
+    whose transcript is gone from disk (Claude Code prunes old transcripts) or
+    sits outside the scanned root are carried, tagged carried_forward=true — a
+    partial --scan must never silently drop live rows it did not re-derive
+    (codex review finding 1). The old file is backed up first; the new file is
+    written to a temp path and atomically renamed."""
     if not runs:
         print(
             "refusing to rebuild: this scan found ZERO span runs — a wrong --scan dir "
@@ -1081,8 +1115,8 @@ def rebuild_history(hist_path, runs):
     carried, carried_keys = [], set()
     for row in old_rows:
         tp = row.get("transcript")
-        if isinstance(tp, str) and os.path.isfile(tp):
-            continue  # transcript still on disk — the fresh scan owns this session's rows
+        if isinstance(tp, str) and os.path.abspath(tp) in visited:
+            continue  # this scan re-parsed that transcript — the fresh result owns it
         key = run_key(row)
         if key in scanned_keys or key in carried_keys:
             continue
