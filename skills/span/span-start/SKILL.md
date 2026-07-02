@@ -20,6 +20,19 @@ turn step 1 into a confirmation walk instead of a bulk write — one 350k-token 
 handed off in a single pass this way. This is a usage posture, not a step: route as
 you go, and the pre-/clear cost collapses.
 
+**Time values come from instruments, never from your head (both modes):** every clock
+time, date, or duration that lands in a durable file is **appended by the shell** —
+command substitution inside the write itself (`$(date '+%Y-%m-%dT%H:%M:%S%z')`; add
+epoch `(%s)` where a receiver will compare times), never typed from memory. Running
+`date` and then retyping what you saw is NOT compliance — the retype is the fabrication
+seam (observed twice at critical severity: times written from narrative feel, one
+surviving in two sibling stores after the body was corrected). Durations are the
+transcript parser's job (`tools/span-cost.py`), not yours — never write a self-estimated
+duration or clock time into a record. If a time in a durable file turns out wrong, fix
+it with an append-only `CORRECTION ($(date …)): …` line where the format allows, and
+grep the OLD value across every store touched this session — pointers, banners,
+MEMORY.md — before calling it fixed.
+
 ## Step 0: Mode gate + state file
 
 ```bash
@@ -27,17 +40,44 @@ SPAN_STATE="${SPAN_STATE_DIR:-$HOME/.claude/span-state}"
 _MODE=$([ "${SPAN_DEV_FEEDBACK:-0}" = "1" ] && echo dev || echo user)
 echo "SPAN_MODE: $_MODE"
 _TOP=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+_RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
 mkdir -p "$SPAN_STATE"
-python3 - "$SPAN_STATE" "$_TOP" <<'EOF'
+python3 - "$SPAN_STATE" "$_TOP" "$_RUN" <<'EOF'
 import datetime, json, os, sys
-state_dir, top = sys.argv[1], sys.argv[2]
+state_dir, top, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
 now = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 path = os.path.join(state_dir, top.replace("/", "-") + ".json")
-json.dump({"started": now, "last_progress": now,
+json.dump({"started": now, "last_progress": now, "run_id": run_id,
            "cwd": top, "steps_complete": [], "blocked_count": 0}, open(path, "w"))
 print("STATE:", path)
 EOF
+_SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
+echo "[SPAN-META run=$_RUN version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort> tier=full]"
+_SPAN_ROOT=$(git -C "$_SRC" rev-parse --show-toplevel 2>/dev/null)
+if [ -f "$_SPAN_ROOT/tools/span-cost.py" ]; then python3 "$_SPAN_ROOT/tools/span-cost.py" --check-triggers; else echo "SPAN-REVIEW-DEBT: unavailable (tool not found — copied/partial install)"; fi
 ```
+
+Three things this block now does beyond the gate:
+- **`$_RUN` is this run's correlation ID** — minted from process entropy, recorded in
+  the state file, reused by step 3's audit namespace and every marker below, and
+  written into the handoff body (step 1) so the receiving session can link to it.
+  Shell state does not persist between tool calls: when a later step needs `$_RUN`,
+  paste the literal value from this step's output (it is also in the state file) —
+  never re-mint, and never re-derive it from a subshell.
+- **`[SPAN-META …]` is a measurement marker** — the transcript parser
+  (`tools/span-cost.py`, schema v2) harvests `[SPAN-META]`, `[SPAN-CATCH]`, and
+  `[SPAN-NEARMISS]` echoes from the run window; the harness timestamps them, which is
+  what makes them fabrication-proof. Replace `<effort>` with the session's
+  reasoning-effort setting ONLY if your context exposes it (an /effort or ultracode
+  notice); otherwise leave `unknown` — never guess.
+- **The `--check-triggers` line is the review-debt governor** — on a maintainer
+  machine it prints `SPAN-REVIEW-DEBT: NOMINAL|CAUTION|EXHAUSTED` with reasons
+  (unreviewed-feedback count, days since last review). On CAUTION or EXHAUSTED,
+  surface the line to the user in chat and carry it into the step-4 debrief; on
+  EXHAUSTED you may not describe the feedback system as "nominal"/"all clear" anywhere
+  this session. Elsewhere it prints NOMINAL or nothing — ignore it. (This cycle's
+  review ran 16 days past its own backstop because the trigger lived only in memory
+  files; a banner computed from the filesystem every run cannot drift like that.)
 
 State lives in `~/.claude/span-state/`, OUTSIDE the skill directory — symlink installs
 previously leaked runtime state into the span repo's working tree (dogfood #1 finding).
@@ -105,6 +145,12 @@ for gaming patterns.
    per-category hints are examples, not defaults). Add fields where needed:
    canonical-override + trigger for stale-not-yet-fixed; severity for high-stakes
    (inline, e.g. `severity: HIGH` on an unverified production-state claim).
+   **Pointer, not copy:** each fact gets ONE canonical store; every other store that
+   needs it holds a pointer + a last-verified stamp, never a restated copy. Restating
+   a fact across stores is the stale-second-copy generator (the corpus's most frequent
+   defect class), and near-verbatim agreement between stores is copy-descent, not
+   corroboration — when you find yourself pasting the same sentence into a second
+   store, route a pointer instead.
 5. Apply the routing: memory files / CLAUDE.md / GH issue updates; the **handoff body**
    (the smallest output, not the largest); a **pointer memory** using the three-state
    self-stale check (active / processing-pending / indexed — never "exists → stale");
@@ -116,6 +162,12 @@ for gaming patterns.
    - **Body location (canonical default):** the project's memory directory —
      `~/.claude/projects/<project-slug>/memory/span-handoff-YYYY-MM-DD.md` — with the
      pointer as a line in that project's `MEMORY.md` index naming the absolute path.
+     **Second handoff the same day:** if that filename already exists, do NOT overwrite
+     or edit-in-place silently — name the new body with a scope suffix
+     (`span-handoff-YYYY-MM-DD-<scope>.md`), add a `SUPERSEDES: <old body>` line to the
+     new body and a `SUPERSEDED by <new body> ($(date …))` banner atop the old one, and
+     repoint MEMORY.md. One filename per day was an assumption, not a rule — same-day
+     pairs collided in dogfooding.
      The pointer is the push (always-loaded); the body is the pull. If the project has
      an established handoff location, route there instead — but the MEMORY.md pointer
      to the absolute path is non-negotiable: it is how the receiver finds the body.
@@ -127,7 +179,12 @@ for gaming patterns.
    receiver gets the body, not the debrief.) Include an explicit
    **`CANONICAL: <absolute path>`** line naming the canonical authority doc the
    receiver must open — naming it only implicitly ("rationale in X") leaves a
-   pressured receiver room to argue no canonical doc was named.
+   pressured receiver room to argue no canonical doc was named. Alongside CANONICAL,
+   the header block also carries: **`SPAN-RUN: <run id from step 0>`** (the correlation
+   id — the receiver's marker links to it), **`RETENTION: <supersede-on-next-handoff |
+   keep-until <date/condition>>`** (default supersede-on-next-handoff; a body without a
+   retention line accumulates as permanent-by-accident), and **`ACCEPTANCE: pending`**
+   (the receiver flips it — an unflipped acceptance is the silent-orphan detector).
    - **The body's title line (the `#` heading, above READ FIRST) names the writer:
      exact model ID + harness + date** (e.g.
      `# span handoff — 2026-06-09 (sender: claude-fable-5 via Claude Code)`). WHAT
@@ -178,6 +235,26 @@ for gaming patterns.
      is a *topology* check — call it "functional" only if it exercises real behavior. And give
      **one trigger per pending action**, not a blanket "all clear" gate that releases several
      at once.
+   - **Every check names its on-fail action** — `on-fail: LOG` (note and continue) /
+     `SURFACE` (tell the user, keep working) / `ASK` (stop for a decision) / `BLOCK`
+     (do not proceed) — chosen by what a wrong answer would cost, not by how easy the
+     check is. A battery whose failures all implicitly mean "mention it somewhere"
+     trains the receiver to skim.
+   - **Time-varying rows get baseline + rate + measured-at** (shell-stamped), never a
+     bare snapshot number — "24,044 B" means nothing next week without "was 23.9k,
+     grows ~50B/run, measured $(date …)".
+   - **Hook-constrained projects get one command per line** — some projects' hooks
+     reject compound commands; a battery written as one `&&` chain is unrunnable
+     there. If the project has such hooks, write rows the receiver can fire
+     individually.
+   - **Partition evidence by re-derivability.** Facts that DIE at `/clear` — decisions,
+     user-typed grants, rationale, chat-only observations — get **verbatim fenced
+     embeds** in the body, tagged `[E1]`, `[E2]`, …, and every defended claim resting
+     on one cites its tag. Facts the receiver can RE-DERIVE from the world — git
+     state, file counts, live URLs — get a battery check + expected value, NOT an
+     embedded copy: an embedded world-state copy is a second copy that rots (the T1
+     generator), while the check stays true or fails honestly. "Embed more" and "embed
+     less" are both right — about different fact classes.
    - **Inherited-unverified claims carry a generation counter:** mark each as
      `relayed unverified ×N`. **The counter travels with the claim, durably:**
      whenever the claim is written into any durable store — this body, a memory
@@ -263,7 +340,10 @@ works — observed cost of sequencing them is pure waiting (a background Seam-A 
 live work cost zero wall-clock).
 
 Each seam has a declared lane (first observed seam overlap was both reviewers
-catching the same finding — duplicated effort the lanes prevent):
+catching the same finding — duplicated effort the lanes prevent). Keep the two
+seams' prompts and rubrics **deliberately different** when adapting them — two
+similarly-prompted LLM reviewers converge on the same blind spots, which quietly
+turns two seams into one seam at double cost:
 - **Seam A lane (filesystem-only):** cross-document consistency, prose claims vs file
   mtimes/dates, counts vs reality, framing and audience, second copies of a fact the
   writer fixed once. Codex's sandbox has repeatedly had no network — pre-declare that
@@ -282,57 +362,147 @@ catching the same finding — duplicated effort the lanes prevent):
 1. **Refresh the authority** the reviewers will read: `git fetch --prune` for git work;
    the equivalent elsewhere. (Stale local remote-tracking refs read as live branches.)
 2. **Seam A — cross-model (codex).** Build the real values first — never run this
-   with placeholders — and **launch it in the background**: from an agent harness,
-   use the Bash tool's background mode (`run_in_background: true`); from a plain
-   shell, append ` &` to the command and note the PID, then `wait <PID>` before
-   step 4 collects. The template below is written foreground-safe — backgrounding
-   is the launch mode, not part of the command. Do NOT read the audit file until
-   codex has exited (step 4's non-empty check assumes a finished run):
+   with placeholders — and **launch it in the background by exactly ONE mechanism**:
+   from an agent harness, the Bash tool's background mode (`run_in_background: true`)
+   with NO trailing `&`; from a plain shell, a trailing ` &` (note the PID, `wait <PID>`
+   before collecting). Doubling the mechanisms detaches the redirects and produced
+   0-byte audit files with a **convincing false "exit 0"** — twice. The template below
+   is written foreground-safe; backgrounding is the launch mode, not part of the command.
    ```bash
    _SCOPE="<one-word-scope>"                 # e.g. handoff, routing — set it
    _ARTIFACTS="<verified absolute paths>"    # paths you confirmed exist this session
-   _PROJ=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")  # project/worktree token
-   _STAMP="$(date +%Y-%m-%dT%H%M%S)-$_PROJ-$_SCOPE"  # timestamp (to the second) + project + scope
-   mkdir -p ~/.claude/audits
+   _PROJ="<project-token>"                   # TYPE the slug for THIS handoff (the token
+                                             # you already used in the body/state file).
+                                             # NEVER derive it here from a live
+                                             # `git rev-parse` subshell: under concurrent
+                                             # sessions that resolved to the WRONG project
+                                             # and an audit file was clobbered (observed).
+   _RUN="<run id from step 0>"               # PASTE the literal value from step 0's
+                                             # [SPAN-META] echo / state file — shells
+                                             # don't persist between calls, and a fresh
+                                             # mint here would break the correlation id
+   _ROOT="<verified absolute project root>"  # the toplevel you verified this session
+   _AUDIT_DIR="$HOME/.claude/audits/$_PROJ/$_RUN"   # per-project, per-run namespace
+   mkdir -p "$_AUDIT_DIR"
+   cd "$_ROOT" || exit 1                     # pin cwd — a drifted cwd is the observed
+                                             # wrong-project failure mode; if pwd was
+                                             # showing something unexpected, STOP here
+   { pwd; git branch --show-current 2>/dev/null; echo "root=$_ROOT proj=$_PROJ run=$_RUN"; } > "$_AUDIT_DIR/context.txt"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
-     "IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
+     "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
      </dev/null \
-     > ~/.claude/audits/$_STAMP-codex.md \
-     2> ~/.claude/audits/$_STAMP-codex.stderr.log
+     > "$_AUDIT_DIR/codex.md.tmp" \
+     2> "$_AUDIT_DIR/codex.stderr.log"
    ```
-   The timestamp + `$_PROJ` token in the filename are load-bearing: a bare `date-scope`
-   name collided in dogfooding, and `>` silently clobbers. The `T%H%M%S` component
-   separates sequential same-day runs; `$_PROJ` separates worktrees/projects. The one
-   residual case is two runs in the *same* worktree firing within the same second — the
-   same same-worktree-concurrency limit the Stop gate already documents; vanishingly rare
-   in practice. Keep Seam B's artifact name on the same `$_STAMP` so the pair stays
-   together.
-   The timeout, the boundary preamble, AND the `</dev/null` are load-bearing — codex
-   can stall, it will wander into skill files without the fence, and **without the
-   stdin redirect it hangs waiting on input from non-interactive shells**: the
-   timeout fires at 600s with a 0-byte audit file whose only trace is one stderr
-   line (`Reading additional input from stdin...`). Verify the audit file is
-   NON-EMPTY before treating Seam A as run. Keep stderr SEPARATE from the audit
-   file: a `2>&1` capture buries ~40 lines of findings under ~1,100 lines of hook
-   noise (dogfood #1; fix validated 2026-06-05 — 31-line audit file).
+   Why each piece is load-bearing: `$_RUN` took its entropy from **process identity**
+   (`$$` + urandom) at step 0, never from anything a model chooses or a subshell
+   re-derives, so two runs cannot mint the same name even in the same second; the per-project dir
+   makes a cross-project clobber unrepresentable rather than unlikely; the `.tmp`
+   suffix marks the artifact **uncommitted** until validated (never read or trust a
+   `.tmp`); the `AUDIT-FOR` header proves the output answers THIS run's prompt (a
+   concurrent codex once returned another project's findings — header mismatch now
+   catches that class); the `AUDIT-COMPLETE` trailer makes truncation and mid-stream
+   death detectable; the timeout, boundary preamble, and `</dev/null` remain as before
+   (codex stalls, wanders into skill files, and hangs on stdin from non-interactive
+   shells); stderr stays SEPARATE (a `2>&1` buried ~40 finding lines under ~1,100 hook
+   lines). Capture codex output ONLY via the redirect — never re-capture through
+   `tail -N` of a terminal buffer (a `tail -80` silently dropped finding #1).
+   **Cost carve-out (mandatory rule — substitution, never skipping):** codex bills the
+   user's ChatGPT quota. Exactly two conditions open the carve-out, both with evidence
+   on disk — a bare "codex seemed unavailable" does not qualify, because a
+   self-certified reason string is the lazy path this rule exists to close:
+   - **User directive:** the user has directed that quota (or a resource Seam A burns)
+     be conserved — quote their words (this session, or a recorded standing directive
+     with its source) in the deviation line.
+   - **Mechanical unavailability:** `command -v codex` fails, OR the launch failed and
+     ONE foreground retry also failed — with the retry's exit status and stderr file
+     present in `$_AUDIT_DIR` as the evidence.
+   Then substitute a **second fresh-context Claude sub-agent** for Seam A, carrying
+   Seam A's lane and rubric, de-correlated from Seam B (different agent type or prompt
+   framing; it must not see Seam B's output). Its prompt MUST include the same
+   begin/end contract ("Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' …
+   end it with 'AUDIT-COMPLETE'"), you persist its findings to
+   `$_AUDIT_DIR/seamA-substitute.md.tmp`, and the SAME validation gate below runs with
+   `_ART=seamA-substitute`. Record one deviation line in the debrief and feedback
+   file — `Seam A: substituted (<reason + evidence path or quoted directive>)` — and
+   offer the user an on-demand codex pass afterward. Substitution keeps two lanes;
+   silent skipping ships single-seam misses (observed both directions).
 3. **Seam B — same-model fresh-context** (run while Seam A is in flight): spawn a
    sub-agent with **verified absolute paths** to the routing artifacts and no memory
    of writing them. Any read-only-capable type works (Explore / Plan /
    general-purpose) — it MUST be able to run the battery and the live checks its lane
    owns (`git`, `gh`). Hand sub-agents verified paths or don't delegate — a sub-agent
-   given a bad path confabulates a confident wrong story.
-   Persist its findings to `~/.claude/audits/$_STAMP-subagent.md` (same
-   `date-project-scope` stamp as Seam A — so concurrent runs never collide).
-4. Collect Seam A (verify non-empty), then apply findings in place. **Fix by search,
-   not by memory:** when a finding's fact appears in multiple places, grep for every
-   copy — a context-by-context fix left a second inverted-fact copy alive in the same
-   doc's index. Where A and B conflict, document why each stands — don't silently
-   pick one. Stop when new findings are downstream of your recent fixes
-   (caused-by-fix), not original-write gaps; record each finding's origin.
+   given a bad path confabulates a confident wrong story. Pass `$_AUDIT_DIR` (the
+   literal expanded path) INSIDE the sub-agent's prompt — never a fixed `/tmp` path
+   and never ask it to re-derive the project itself (both misresolved under
+   concurrency). When the sub-agent returns, YOU persist its findings verbatim to
+   `$_AUDIT_DIR/subagent.md` (write-capable types may write it themselves; either way
+   the committed file, not the chat return, is the artifact of record).
+4. **Collect by commit protocol — the committed artifact is the ONLY success signal.**
+   Exit codes, "completed" notifications, and background-task summaries are all
+   observed liars here (0-byte "exit 0" twice). The validation GATES the rename — one
+   chained command, so a failed check cannot be talked past (`_ART=codex`, or
+   `_ART=seamA-substitute` when the carve-out ran):
+   ```bash
+   _ART=codex
+   grep -Fq "AUDIT-FOR: $_PROJ $_RUN" "$_AUDIT_DIR/$_ART.md.tmp" \
+     && tail -5 "$_AUDIT_DIR/$_ART.md.tmp" | grep -Fq "AUDIT-COMPLETE" \
+     && [ "$(wc -c < "$_AUDIT_DIR/$_ART.md.tmp")" -gt 200 ] \
+     && [ ! -e "$_AUDIT_DIR/$_ART.md" ] \
+     && mv "$_AUDIT_DIR/$_ART.md.tmp" "$_AUDIT_DIR/$_ART.md" \
+     && [ ! -e "$_AUDIT_DIR/$_ART.md.tmp" ] \
+     && echo "SEAM COMMITTED: $_AUDIT_DIR/$_ART.md" \
+     || echo "SEAM NOT COMMITTED: $_ART validation failed — apply the rerun rule"
+   ```
+   (Header = presence-grep — the `$_RUN` token is unforgeable per-run, and reviewer
+   output may carry a preamble; trailer must sit in the LAST 5 lines — presence-only
+   would pass a run that quoted the instruction early and died. The explicit
+   target-absent preflight + tmp-gone postcheck fail CLOSED: BSD/macOS `mv -n` can
+   exit 0 without moving anything, printing "committed" over an uncommitted artifact.
+   If the target already exists, something upstream double-fired — stop and look.)
+   Header missing → wrong-project or non-compliant output: discard, rerun foreground
+   once. Trailer missing or trivial size → truncated/stalled run: rerun foreground
+   once, then fall back to the carve-out substitute. Only a **committed** artifact
+   counts as "the seam ran." When BOTH seams' artifacts are committed, stamp the run:
+   ```bash
+   date '+%Y-%m-%dT%H:%M:%S%z (%s)' > "$_AUDIT_DIR/COMMITTED"
+   ``` Then apply findings in place. **Fix by search, not by memory:** grep the OLD
+   value (the wrong fact itself) across every store touched this session — not just
+   the file the finding named; a context-by-context fix left a second inverted-fact
+   copy alive in the same doc's index, and an invented time outlived its correction in
+   two sibling stores. Where A and B conflict, document why each stands — don't
+   silently pick one. Where A and B **agree**, that agreement does not upgrade the
+   claim's evidence class: two LLM auditors share blind spots, so convergence is
+   salience, not proof. **Grade each finding** — CONFIRMED-DIVERGENCE (you reproduced
+   it), SUSPECT (plausible, not reproduced), or INFO — and give a marginal or one-off
+   anomaly ONE resample before dispositioning it (a single flaky read is not a
+   finding; two are). Stop the fix→re-audit loop when new findings are downstream of
+   your recent fixes (caused-by-fix), not original-write gaps, **or after two re-audit
+   rounds** — park any residue as SUSPECT in the debrief instead of polishing forever;
+   record each finding's origin.
+   **Log each applied finding at the moment you apply it** — one echo per finding.
+   Single-quoted (nothing expands — shell variables do NOT survive between tool
+   calls, so `$_RUN` here would silently expand empty), run id pasted literally, and
+   `would=` in plain words with **no `]`, `$`, backtick, or quote characters** (they
+   truncate or mangle the marker; the parser warns on malformed markers, but a
+   mangled marker is lost telemetry):
+   ```bash
+   echo '[SPAN-CATCH run=<pasted-run-id> seam=A class=<kebab-word> would=<plain words: what a receiver would have hit>]'
+   ```
+   (`seam=A|B`; use `seam=destale` for step-2 catches you noticed were logged nowhere.)
+   And when you notice something that ALMOST slipped through — caught late, caught by
+   luck, caught by the user rather than a mechanism — log it as a near-miss:
+   ```bash
+   echo '[SPAN-NEARMISS run=<pasted-run-id> class=<kebab-word> caught_by=<mechanism|user|luck> would=<plain words>]'
+   ```
+   **Immunity rule (load-bearing for the instrument):** emitting a `[SPAN-NEARMISS]`
+   about your own work is *diligence* and is never held against the session that
+   disclosed it — in audits, reviews, or measurement. Non-disclosure is the defect.
+   An instrument that punishes self-report trains silence and then measures nothing.
 
-*Output: both audit files exist; findings applied or disputed with rationale.
-Mark step 3 complete.*
+*Output: both audit artifacts COMMITTED in `$_AUDIT_DIR` (validated, renamed from
+`.tmp`); findings applied or disputed with rationale. Mark step 3 complete.*
 
 ## Step 4: Sender debrief + self-reconstructed action ledger
 
@@ -346,21 +516,45 @@ doubt, append a short scope word — the filename is the only thing keeping two 
 runs apart.
 
 **Feedback-file requirements (dev mode):**
-- **Build stamp (mandatory, first lines):** name the span build that produced this
-  feedback, so maintainers can judge relevance later:
+- **YAML front-matter (mandatory, the very first block).** The review cycle censuses
+  these files by grep — free-text headers forced a 68-agent fan-out to answer "which
+  build wrote what." Machine-readable identity fields, human narrative below:
+  ```yaml
+  ---
+  span_feedback: 1
+  role: sender
+  project: <distinctive project/worktree token — same token as the filename>
+  build: <output of the build-stamp command below>
+  writer_model: <exact model ID, e.g. claude-fable-5 — never guessed; "unknown — not exposed" if absent>
+  harness: Claude Code
+  effort: <session reasoning-effort if your context exposes it, else unknown>
+  run_id: <run id from step 0>
+  severity: <SEV1|SEV2|SEV3>
+  themes:            # block form, one quoted code per line — flow form ([T1 T2])
+    - "<code>"       # parses as ONE scalar and breaks the census; quote every value.
+    - "<code>"       # codebook v1: T1-staleness T2-concurrency T3-evidence T4-time
+                     # T5-battery-trust T6-consent T7-seamA-fragility T8-cost,
+                     # plus "new:<kebab-word>" for anything the codebook lacks
+  near_miss: <true|false — did this run log any [SPAN-NEARMISS]?>
+  ---
+  ```
+  Severity is the file's MOST consequential item: **SEV1** = a silent-failure /
+  info-loss class event occurred or nearly occurred; **SEV2** = notable; **SEV3** =
+  routine. NO clock or duration fields — times come from the transcript parser, and a
+  model-typed duration is the fabrication seam wearing a form field.
+  Build-stamp command (its output goes in `build:`):
   ```bash
   _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
-  echo "Span build: $(git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date')"
+  git -C "$_SRC" log -1 --format='%h (%cs)' 2>/dev/null || echo 'unknown — copied install; record install date'
   ```
-- **Writer stamp (mandatory, next line after the build stamp):** name the model
-  writing this file — exact model ID + harness (e.g.
-  `Writer: claude-fable-5 via Claude Code`). Which BUILD ran and WHAT model ran it
-  are both load-bearing for the research corpus (model-tier is a span design axis).
-  Self-reported; never guess — if your context exposes no model ID, write
-  `Writer: unknown — model not exposed in context`. The cross-check is the session
-  transcript (`tools/span-cost.py` recovers the true model per run); for feedback
-  files the link back to a transcript is by date + source token, so an honest stamp
-  is the primary record, the transcript the audit trail.
+  Which BUILD ran and WHAT model ran it are both load-bearing for the research corpus
+  (model-tier is a span design axis). The cross-check is the session transcript
+  (`tools/span-cost.py` recovers the true model and, via the `[SPAN-META]` marker, the
+  run id); an honest stamp is the primary record, the transcript the audit trail.
+- **SEV1 streams; it never waits for a batch.** If `severity: SEV1`, add one line to
+  the handoff body's READ FIRST — `SEV1 this run: <one clause> — see feedback file` —
+  and tell the user in chat in plain terms, now. This cycle's worst catches sat
+  unread for weeks because severity lived inside prose.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after the first write — audit findings against the feedback itself, corrections
@@ -428,8 +622,50 @@ after-the-fact update.)
 
 1. **Seal — do these first, in order:**
    a. Confirm every artifact persisted: routing applied, body written, MEMORY.md pointer
-      set, both audit files on disk, and the **transcript breadcrumb** recorded in the
-      body (step 1.9 — a session-ID-resolved path, or an explicit `unavailable`).
+      set, both audit artifacts **committed** and the run-level `$_AUDIT_DIR/COMMITTED`
+      stamp written (a lingering `.tmp` in `$_AUDIT_DIR` at seal time means an
+      unfinished seam — resolve it, don't seal past it), and the
+      **transcript breadcrumb** recorded in the body (step 1.9 — a session-ID-resolved
+      path, or an explicit `unavailable`).
+   a2. Grep every file written this session for writer-tic leaks:
+      `grep -l '</content>' <files written>` must return nothing (an observed Write-tool
+      tic leaves literal `</content>` wrappers inside created files).
+   a3. **Tracing pass — the direction the audits can't see** (~1 min; bounded). The
+      dual seam vouches (claim → evidence); it structurally cannot detect what you
+      silently OMITTED. Run the opposite direction once, over a BOUNDED set: the
+      files in your step-1 routing table, `git status --porcelain`, and (when cheap
+      to list) the memory dir's files modified today — for each item confirm it is
+      either routed into the handoff or explicitly declared not-needed. Do NOT
+      launch broad filesystem sweeps: if the candidate set exceeds ~20 items, check
+      the routing-table items only and record
+      `TRACING-PARTIAL (<count> candidates, checked <n> — reason)` — a recorded
+      partial beats a hand-waved "checked". An unrouted footprint item is exactly
+      the silent omission the corpus's top theme is made of.
+   a4. **Fixity manifest** — append to the body TWO fenced blocks, both
+      shell-generated, pinning the REFERENCED artifacts (canonical doc, plan files,
+      key memories — not the body itself; its own hash can't live inside it).
+      First `FIXITY-COMMAND` (the runnable line with real absolute paths — the
+      receiver reruns it verbatim), then `FIXITY-EXPECTED` (its output now):
+      ```bash
+      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done
+      ```
+      A receiver-side mismatch means the artifact moved after seal — post-seal drift
+      made noticeable instead of silent.
+   a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
+      the audits committed is unaudited:
+      ```bash
+      find <stores touched this session> -newer "$_AUDIT_DIR/COMMITTED" -type f 2>/dev/null
+      ```
+      The handoff body itself WILL appear (you just appended the fixity manifest) —
+      that one is expected; anything ELSE is the finding: re-check it (and its
+      battery row) or say in the body why it's fine. Audit-fix commits staling the
+      just-written battery is a known loop — this sweep is its backstop. Order is
+      load-bearing: manifest first, sweep last, so no body mutation happens after
+      the sweep that claims to be the backstop.
+   a6. **Turnover-timing warn (not a block):** if the tree holds uncommitted changes
+      or the ledger has in-flight items, say so in the seal line — "sealed, with N
+      uncommitted files / M in-flight items the receiver inherits mid-evolution" — a
+      handoff cut mid-change is legal but never silent.
    b. Mark step 5 complete in the state file — **this is what releases the Stop gate.**
    c. Tell the user, in one unambiguous line, that the handoff is **sealed and ready** and
       they can `/clear` (or end the session) whenever they want. Do NOT hedge this line
@@ -472,3 +708,9 @@ line at 1c is the message the user must be able to act on safely without reading
 - Do not emit "verified" without "@ <commit/source> on <date>"; relaying an inherited
   "verified" unmarked launders it as fresh.
 - Do not skip Seam B because Seam A came back clean (they catch different classes).
+- Do not background Seam A by two mechanisms at once (`run_in_background` AND a
+  trailing `&`) — the double-detach produced 0-byte audits with false "exit 0".
+- Do not treat an exit code or completion notification as audit success — only the
+  committed artifact (header + trailer + content, renamed from `.tmp`) counts.
+- Do not type a clock time, date, or duration into a durable file from memory — the
+  shell appends time values (see the instrument-time rule above step 0).
