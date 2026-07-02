@@ -71,6 +71,35 @@ Neither defect blocks accumulation (cost fields are unaffected); both corrupt th
 **safety-instrument** fields (`catches`, `near_misses`, `link_run_id`) that C13 trim
 decisions will lean on. Hardening these is prep-priority 1.
 
+> **§2 ADDENDUM (2026-07-02, post-third-dogfood maintainer review — root cause
+> RESHAPED; fixes shipped to the dev branch as parser v2.1, see CHANGELOG
+> "Unreleased (0.5.2-dev)"):**
+> 1. Finding 1's diagnosis above is WRONG in its mechanism. The writers did NOT
+>    fail to paste — the day-3 sender pasted correctly and still produced a
+>    `$_RUN` row. Actual mechanism: mint + echo in ONE Bash call (the skill
+>    template's own form) stores the *command string* unexpanded in the
+>    transcript; the v2.0 parser scanned command strings first,
+>    first-well-formed-wins, so the unexpanded template beat the expanded echo
+>    output. **Candidate fix (b) above — same-call emission — is the CAUSE and
+>    must not ship.** The v2.1 fix is parser-side: prefer expanded echo output,
+>    reject template-form values, warn when identity is unrecoverable. The lone
+>    clean row existed only because that writer echoed the META in a second call.
+> 2. Finding 2 confirmed live a second time (day-3 receive: `catch_count=0` over
+>    an emitted well-formed catch). v2.1 joins catches/near-misses session-wide
+>    by run-id; cost windows unchanged.
+> 3. NEW third defect, same review: ghost runs — a typed `/span-*` re-invocation
+>    after an abandoned start (observed: `/span-start` → `/model` → `/span-start`,
+>    12s apart) counted as two runs. v2.1 coalesces with a warning. Arithmetic
+>    check: the pre-rebuild 122-row history contained NO ghost rows (the ghost
+>    postdated the last append), so §1's calibration numbers were not
+>    ghost-polluted; history was nonetheless rebuilt (124 rows, backup kept) so
+>    all v2 rows now carry real run ids and joined catches.
+> §3's "n=4 runs, 8 catches, 2 near-misses" figures are superseded by the rebuilt
+> history: 6 marker-bearing rows, 17 catches, 2 near-misses (derived from the
+> rebuilt history file 2026-07-02; a first-typed "15" was a hand miscount —
+> re-derive live via `python3 tools/span-cost.py --scan ~/.claude/projects`
+> rather than trusting either snapshot).
+
 ## 3. Per-seam yield questions (C13 — what cycle-4 must answer before ANY trim)
 
 Current per-seam evidence (v2 rows only; n=4 runs, 8 catches, 2 near-misses — far

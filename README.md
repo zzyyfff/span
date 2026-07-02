@@ -6,7 +6,7 @@ The problem: when you `/clear` or compact a long session, the agent forgets ever
 
 Span brackets that boundary with structural defenses. `/span-start` (before the clear) routes the session's facts into durable files, re-freshens the docs the next session will read first, and has the result adversarially audited by two independent reviewers. `/span-receive` (after the clear) refuses to trust any of it until it re-verifies the world *this* session, with every claim classed by its actual evidence — verified now, inherited, or unverified — never laundered together.
 
-> **Status: v0.5.1** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (118 runs, 68 feedback files, 3 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle3-review.md`](docs/cycle3-review.md).
+> **Status: v0.5.1** (+ unreleased 0.5.2-dev parser hardening — see CHANGELOG) — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (124 runs at the 2026-07-02 rebuild, 109 feedback files, 3 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle3-review.md`](docs/cycle3-review.md).
 
 ## What ships
 
@@ -100,7 +100,7 @@ unambiguous line. `/span-receive` finds the body via the pointer, re-runs its
 verification commands, and reports orientation before doing any work. The debrief you
 see in chat is the courtesy copy — the durable files are the product.
 
-**What it costs:** measured across 118 real runs, `/span-start` is a median ~15 minutes
+**What it costs:** measured across 124 real runs (2026-07-02 rebuild), `/span-start` is a median ~15 minutes
 of unattended background work (p90 ~33; the two-reviewer audit is ~43% of it and runs
 in parallel with the rest) and `/span-receive` ~4.5 minutes. The single biggest
 cost-saver is behavioral: sessions that route facts to durable stores *as they happen*
