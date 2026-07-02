@@ -1,5 +1,79 @@
 # Changelog
 
+## Unreleased (0.5.2-dev) — instrument hardening (parser-only; skill text untouched)
+
+Three instrument-integrity defects, all found by the third 2026-07-02 dogfood (the first
+of released v0.5.1) and its maintainer review — each confirmed empirically by parsing the
+day's real transcripts, each fixed in `tools/span-cost.py` (parser v2.0 → v2.1), each
+provable against the same transcripts that exposed it. Release act deliberately deferred:
+per CEO direction, dev-build dogfoods continue until runs stop producing findings of this
+significance. Skill behavior is untouched — these are measurement-layer fixes.
+
+### Fixed
+- **Run-id correlation loss — root cause RESHAPED, then fixed.** 3 of 4 v2 history rows
+  carried the literal `$_RUN` as `run_id`. The accepted diagnosis (writer forgot to paste
+  the minted id) was WRONG: the sender of the day's third handoff pasted correctly and
+  still got a corrupted row. Actual mechanism: when mint + echo share one Bash call — the
+  skill template's own recommended form — the transcript stores the *command string*
+  unexpanded (`run=$_RUN version=$(git …)`), and v2.0 scanned command strings first with
+  first-well-formed-wins. v2.1 prefers the marker's *expanded tool output* (echo-result >
+  command > other results) and skips template-form candidates (`$…`/`<placeholder>`
+  identity values); a never-expanded META is a warned null, not a `$_RUN` row.
+  Consequence recorded: cycle-4 prep-brief §2.1 candidate fix (b) ("emit the META in the
+  same call that mints `_RUN`") was the CAUSE, not a cure — see the §2 addendum.
+- **Post-window catches silently dropped.** Confirmed live twice (the devbuild receive's
+  measurement catches; the third dogfood's own row: `catch_count=0` despite a well-formed
+  emitted catch). v2.1 attributes catches/near-misses SESSION-WIDE by run-id join —
+  a marker whose `run=` equals a run's recovered id joins that run wherever it was
+  emitted; markers without a usable id keep v2.0 window attribution; foreign-id markers
+  outside every window (embedded copies read from feedback files during reviews) are
+  counted as orphans on stderr and attributed nowhere. COST windows are unchanged.
+  Additive per-marker fields: `marker_run_id`, `in_window`.
+- **Ghost runs from double/abandoned invocation.** Observed: `/span-start` typed, `/model`
+  run 12s later, `/span-start` re-typed — v2.0 counted a 12-second zero-token "run" plus
+  the real one. v2.1 coalesces (a) same-skill re-detection with no human prompt between
+  (typed wrapper → its own Skill call) and (b) an abandoned same-skill start with zero
+  assistant events, superseded by the re-invocation — noted on the surviving run's
+  warnings, never silently. An abandoned start with no re-invocation stays visible.
+
+### Added
+- **`--rebuild-history FILE`** (requires `--scan`): replaces the history file with the
+  fresh scan (backed up first, atomic rename), carrying forward every old row whose
+  transcript this scan did not re-parse — deleted from disk OR outside the scan root —
+  tagged `carried_forward: true` (the visited-set rule; a first draft carried only
+  deleted-transcript rows, so a partial scan would have silently dropped live rows —
+  codex adversarial-review finding 1, fixed before merge). Needed because a parser fix
+  changes what rows look like and `--append-history`'s dedup key would duplicate
+  re-derived runs rather than correct them. Refuses to run on a zero-run scan.
+  Executed 2026-07-02: 124 rows (was 122), zero `$_RUN` rows remain, all three same-day
+  sender→receiver `links=` chains resolve, backup kept.
+- Tests: 71 assertions (was 32; both counts from the suite's own PASS counter —
+  a first-draft "was 38" was a hand-typed miscount caught by re-deriving, same failure
+  class the 0.5.1 entry records) — regression fixtures for all three defects are
+  modeled on the real transcripts that exposed them, plus fixtures pinning each
+  adversarial-review finding; `analyze_events()` is now the single pipeline shared by
+  `main()` and the tests.
+
+### Adversarial review (codex, cross-model) — 3 MAJOR findings, all real, all fixed pre-merge
+1. `--rebuild-history` carried only deleted-transcript rows, so a PARTIAL `--scan`
+   silently dropped live rows it didn't re-derive → visited-set rule (carry everything
+   this scan did not re-parse).
+2. The echo-result channel test (`'SPAN-' in command`) let `grep`/Read output rank as
+   authoritative — a foreign META read from a file could become a run's identity, and
+   read-in foreign catches could window-attach → emission channels are now
+   `MARKER_RE`-matched commands and their outputs; plain 'result' text never supplies
+   META and never window-attaches (id-join or orphan only).
+3. Transcript-global raw dedup collapsed an identical fallback marker emitted in two
+   different runs into one count → dedup is per (raw, attribution target); invalid/
+   template/orphan counting stays once-per-raw.
+
+### Measurement notes
+- parser_version `2.1`; schema_version stays 2 (additive-only holds — new keys only).
+- One inference from the maintainer review was corrected by its own arithmetic check
+  before landing anywhere durable: the pre-rebuild 122-row history contained NO ghost
+  rows (today's ghost postdated the last append) — the ghost class was real, the claimed
+  existing pollution was not.
+
 ## 0.5.1 — 2026-07-02 — dogfood fixes (wording only, no new mechanisms)
 
 Eight text defects from the first two dogfoods, both same-day: six from the v0.5.0
