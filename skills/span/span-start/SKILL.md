@@ -21,17 +21,29 @@ handed off in a single pass this way. This is a usage posture, not a step: route
 you go, and the pre-/clear cost collapses.
 
 **Time values come from instruments, never from your head (both modes):** every clock
-time, date, or duration that lands in a durable file is **appended by the shell** —
-command substitution inside the write itself (`$(date '+%Y-%m-%dT%H:%M:%S%z')`; add
-epoch `(%s)` where a receiver will compare times), never typed from memory. Running
-`date` and then retyping what you saw is NOT compliance — the retype is the fabrication
-seam (observed twice at critical severity: times written from narrative feel, one
-surviving in two sibling stores after the body was corrected). Durations are the
-transcript parser's job (`tools/span-cost.py`), not yours — never write a self-estimated
-duration or clock time into a record. If a time in a durable file turns out wrong, fix
-it with an append-only `CORRECTION ($(date …)): …` line where the format allows, and
-grep the OLD value across every store touched this session — pointers, banners,
-MEMORY.md — before calling it fixed.
+time, date, or duration that lands in a durable file comes from an instrument **this
+turn**, never from memory or narrative feel. The rule splits by risk (0.5.1 — the
+absolutist "never retype" form made every Write-tool body technically non-compliant,
+which erodes the rule where it matters):
+- **Causal/ordering times and ALL durations — shell-appended, no exceptions.** Any time
+  a receiver will compare, sequence, or audit (`COMMITTED` stamps, acceptance flips,
+  `CORRECTION` lines, banner dates) is **appended by the shell** — command substitution
+  inside the write itself (`$(date '+%Y-%m-%dT%H:%M:%S%z')`; add epoch `(%s)` where a
+  receiver will compare times). Durations are the transcript parser's job
+  (`tools/span-cost.py`), not yours — never write a self-estimated duration or clock
+  time into a record. (Observed twice at critical severity: times written from
+  narrative feel, one surviving in two sibling stores after the body was corrected.)
+- **Provenance dates in a Write-tool artifact — copy from a `date` run THIS turn.**
+  The Write tool cannot expand `$(date)`; for a body's date stamps, run `date` in the
+  shell this turn and copy its output verbatim into the Write. The fabrication seam the
+  rule targets is a time produced *without* the instrument — from memory, from an
+  earlier turn, or "adjusted." A verbatim same-turn copy is instrument-sourced;
+  anything else is not.
+
+If a time in a durable file turns out wrong, fix it with an append-only
+`CORRECTION ($(date …)): …` line where the format allows, and grep the OLD value
+across every store touched this session — pointers, banners, MEMORY.md — before
+calling it fixed.
 
 ## Step 0: Mode gate + state file
 
@@ -206,6 +218,13 @@ for gaming patterns.
      the same day). A count in prose must either cite the battery line that computes
      it or be replaced by the enumeration itself. This rule covers MEMORY.md pointer
      lines, not just the body.
+   - **Author expectations for receiver-time, not authoring-time.** This run itself
+     keeps writing after the battery is drafted: a dev-mode sender adds its own
+     step-4 feedback file to the live queue (an `expect: 0 live` row is falsified by
+     your own compliance — observed on the first 0.5.0 dogfood), and the seal
+     artifacts (`subagent.md`, `COMMITTED`) exist only after step 5. Fold the run's
+     own future writes into each expected value, or annotate the row —
+     `(present after seal)`, `(+1: this run's own feedback file)`.
    - **Annotate what each command does NOT verify** — a clean `curl` 200 on one page
      *reads* like "pipeline healthy"; one `ls` over one of five claimed files reads
      like all five. Per-claim coverage: if the body claims five files, the battery
@@ -307,6 +326,11 @@ evidence). Mark step 1 complete.*
      half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
      actually changed: a gratuitous re-date dirties the tree and can break the clean-tree
      line in your own verification battery.
+   - **Token-grep is not the whole walk.** Also reconcile every MEMORY.md index line's
+     *state claim* ("X pending," "currently vY," "N files awaiting") against the
+     session's end-state — stale state claims match no known-stale token (observed:
+     four stale index lines survived a token-grep de-stale and were caught only by the
+     step-3 audit; the near-miss that motivated this line).
 2. **Check MEMORY.md against the harness projection limit.** Executable predicate:
    ```bash
    _MEM="$HOME/.claude/projects/<project-slug>/memory/MEMORY.md"  # resolve the real path
@@ -566,7 +590,9 @@ runs apart.
   unauditable standalone (the measurement pass can only audit what the artifact
   carries; in two audited runs, the majority of codex findings traced to evidence
   living in chat only). Paste the actual outputs: battery results, probe statuses,
-  before/after quotes.
+  before/after quotes — and every `[SPAN-*]` marker line you emitted, verbatim (a
+  marker *claimed* but not embedded is the majority finding class across three
+  audited runs now; the transcript cross-checks the embed).
 - **Cross-worktree writes:** when running from a non-span project, the claude-toolkit
   cross-worktree hook (if installed) blocks Write tool calls into span's repo. The
   sanctioned fallback is a **Bash inline-content write** (the shell construct known

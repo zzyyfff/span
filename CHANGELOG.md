@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.5.1 — 2026-07-02 — first-dogfood fixes (wording only, no new mechanisms)
+
+Six text defects from the first v0.5.0 dogfood (one full start→clear→receive round
+trip on Opus 4.8, same day as the release; sender + receiver feedback files reviewed
+on Fable 5). Every fix closes a defect observed live in that run; complexity-ratchet
+cost is ~20 lines of skill wording across the two SKILL.md files.
+
+### Fixed
+- **Instrument-timestamp rule (C5) split by risk** — the absolutist "never retype"
+  form made every Write-tool-authored handoff body technically non-compliant (the
+  Write tool cannot expand `$(date)`), eroding the rule where it matters. Now:
+  causal/ordering times + ALL durations stay shell-appended, no exceptions;
+  provenance dates in a Write-tool artifact may be copied verbatim from a `date` run
+  in the SAME turn — the seam is a time produced *without* the instrument (memory,
+  earlier turn, "adjusted"), not a same-turn verbatim copy. (Sender finding 1.)
+- **Battery expectations are authored for receiver-time, not authoring-time** — new
+  battery design rule: fold the run's own future writes into expected values or
+  annotate the row. The dogfood battery's `expect: 0 live` was falsified by the
+  sender's own step-4 feedback file, and its audit-dir row reads as a false partial
+  in-run (`subagent.md`/`COMMITTED` exist only after seal). One rule covers both.
+  (Sender finding 3 + receiver finding 1 — same root class.)
+- **Acceptance-flip battery argument must be derived, not summarized** — counts come
+  from the per-row report, mismatches are named in a parenthetical, and each
+  mismatched row must reconcile with its `[SPAN-CATCH seam=battery]` marker. The
+  helper takes a free string it cannot check; a receiver typed `5/5` over a 6/7
+  reality (caught on self-review — the receiver near-miss).
+- **Measurement-pass codex launch: stdin handled + timeout** — an argv-only
+  `codex exec` from a non-interactive shell hung silently at "reading additional
+  input from stdin"; span-receive now carries the same invocation guardrails
+  span-start's Seam-A template already had. (Receiver addendum.)
+- **De-stale walk: token-grep is not the whole walk** — every MEMORY.md index line's
+  *state claim* is reconciled against the session's end-state; four stale index lines
+  survived a token-grep de-stale and were caught only by the audit. (Sender
+  near-miss.)
+- **Emitted `[SPAN-*]` markers must be embedded verbatim in feedback files** (both
+  skills' embed-the-evidence rule) — a marker claimed-but-not-embedded is the
+  majority finding class across three audited runs.
+
+### Deferred (with triggers)
+- Effort attribution across a mid-session `/model` switch (sender finding 2) → the
+  cycle-4 prep brief (measurement-layer design, not a wording fix).
+- De-stale structural redesign beyond the wording fix → cycle-4, if the
+  stale-index-state-claim class recurs in the corpus.
+
 ## 0.5.0 — 2026-07-02 — review cycle 3 · concurrency fix · measurement layer part 2 · evidence & feedback-form redesign
 
 Everything from review cycle 3 — the largest intake yet (68 feedback files, 24 complete
