@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.5.0 — 2026-07-02 — review cycle 3 · concurrency fix · measurement layer part 2 · evidence & feedback-form redesign
+
+Everything from review cycle 3 — the largest intake yet (68 feedback files, 24 complete
+round trips, 91% non-span usage; 312 catches, 123 near-misses) plus a 12-vein research
+wave building on the cycle-2 corpus. Review + decisions: `docs/cycle3-review.md` (PR #18);
+build: PR #19 (Waves A–C, two codex adversarial passes — 7 + 10 findings, all
+dispositioned). The review itself ran 16 days past its own backstop, which became a
+shipped fix (the review-debt governor below).
+
+### Fixed — concurrency (Wave A; the corpus's clearest build defect)
+- **Audit artifacts are now structurally collision-proof:** per-project, per-run
+  namespace (`~/.claude/audits/<proj>/<run-id>/`), run ids minted from process entropy
+  (never model-chosen, never a live `git rev-parse` — both misresolved under concurrent
+  sessions), stamps passed inside prompts (never a fixed `/tmp` path), cwd pinned before
+  seam launch. Observed incidents this class kills: a codex audit returning another
+  project's findings; a clobbered Seam-B audit file; a `/tmp` stamp overwritten mid-audit.
+- **Committed artifact is the ONLY audit success signal:** write-tmp → validated gate
+  (`AUDIT-FOR` header + `AUDIT-COMPLETE` trailer + size) → atomic rename, fail-closed on
+  macOS `mv -n` semantics; run-level `COMMITTED` stamp; one backgrounding mechanism only.
+  Exit codes and completion notifications are observed liars (two 0-byte "exit 0" audits).
+
+### Added — measurement layer part 2 (the held 0.5.0 core)
+- **Near-miss/catch instrument:** skills emit `[SPAN-META]` / `[SPAN-CATCH]` /
+  `[SPAN-NEARMISS]` markers at the moment of each event; harness-timestamped, so times
+  cannot be fabricated after the fact. Per-run correlation ids link a receive to its
+  sender run. **Immunity rule:** self-disclosed near-misses are diligence, never findings.
+- **`tools/span-cost.py` schema v2** (additive-only; dedup key unchanged — invariance
+  proven against all 118 existing history rows; 32-assertion test file): marker
+  harvesting, `catch_count`/`near_miss_count` on every row (clean runs are the
+  denominator), `run_id`/`span_version`/`effort`/`tier`/`link_run_id`, `parser_version`.
+- **Review-debt governor:** `--check-triggers` prints NOMINAL/CAUTION/EXHAUSTED from
+  filesystem ground truth (unreviewed count + days since `--record-review`); both skills
+  surface it; EXHAUSTED forbids "all clear" framing. Replaces memory-held trigger rules.
+
+### Added — timestamps, evidence, seal (Waves A+C)
+- **Instrument-sourced timestamps:** every time value in durable records is appended by
+  the shell; no self-reported durations anywhere (a model-typed duration is the
+  fabrication seam wearing a form field — two critical incidents); corrections are
+  append-only + grep-the-old-value propagation.
+- **Seal package:** bounded tracing pass (footprint → handoff — the omission direction no
+  vouching audit can see), `FIXITY-COMMAND`/`FIXITY-EXPECTED` manifest (receiver re-runs
+  and diffs), subsequent-events sweep ordered last; `</content>` writer-tic grep.
+- **Evidence partitioning:** session-only facts → verbatim fenced `[E#]` embeds;
+  re-derivable world-state → check + expected value, never an embedded copy (embedded
+  copies are the staleness generator). Battery rows gain on-fail actions
+  (LOG/SURFACE/ASK/BLOCK), baseline+rate form for time-varying rows, and a ban on bare
+  pass-count headlines; audit findings graded CONFIRMED/SUSPECT/INFO with a one-resample
+  debounce and a two-round stop bound.
+
+### Changed — feedback files + policy (Waves A+C)
+- **YAML front-matter on dev feedback files** (identity, severity SEV1–3, theme codes +
+  `new:` escape, near-miss flag, run-id join keys — NO clock fields); **SEV1 streams**
+  into the handoff READ FIRST + user chat the same session, never waiting for a batch.
+- **Seam-A cost carve-out:** if codex would bill a user-protected quota, or is
+  mechanically unavailable (evidenced), substitute a fresh-context Claude agent under the
+  same commit protocol — never silently skip, never burn a protected resource. Seam
+  de-correlation rule: agreement between seams never upgrades an evidence class.
+- Handoff bodies gain `SPAN-RUN` / `RETENTION` / `ACCEPTANCE` header lines; receivers
+  flip acceptance in place (orphan detection, issue #9 mitigation); same-day handoff
+  filename collisions get an explicit supersede protocol.
+- **Deliberately rejected this cycle** (recorded with reasons in `docs/cycle3-review.md`):
+  self-reported duration fields; any seam/battery trim off the 43% cost number (instrument
+  first — trims are 0.6.0, gated on ~60 instrumented runs + a sampling floor); cron-based
+  refresh; cryptographic timestamping.
+
 ## 0.4.0 — 2026-06-09 — review cycle 2 · measurement layer part 1 · release-model change
 
 Everything from review cycle 2 (Waves 1–2 + the Wave-3 designs + the T8 redesign), the
