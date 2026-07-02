@@ -5,7 +5,9 @@
 Six text defects from the first v0.5.0 dogfood (one full start→clear→receive round
 trip on Opus 4.8, same day as the release; sender + receiver feedback files reviewed
 on Fable 5). Every fix closes a defect observed live in that run; complexity-ratchet
-cost is ~20 lines of skill wording across the two SKILL.md files.
+cost: +71/−22 lines (net +49) across the two SKILL.md files — wording only, no new
+mechanisms, steps, or tools (count from `git diff --numstat`; an earlier "~20 lines"
+estimate was a hand-typed undercount the adversarial review caught).
 
 ### Fixed
 - **Instrument-timestamp rule (C5) split by risk** — the absolutist "never retype"

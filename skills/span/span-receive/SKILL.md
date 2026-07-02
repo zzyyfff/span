@@ -22,9 +22,10 @@ documenting a time-fabrication catch was observed to invent two NEW times in the
 addendum. Times a receiver will compare or sequence (acceptance flips, `CORRECTION`
 lines, banner dates) are appended by the shell (command substitution in the write
 itself). Provenance dates in a Write-tool artifact may be copied verbatim from a `date`
-command run in the same turn (0.5.1 — the Write tool cannot expand `$(date)`; the seam
-is a time produced *without* the instrument: from memory, an earlier turn, or
-"adjusted"). Durations belong to the transcript parser, not self-report — never
+command run in the same turn (0.5.1 — the Write tool cannot expand `$(date)`; shell-append
+stays preferred wherever the mechanism allows; the seam is a time produced *without* the
+instrument: from memory, an earlier turn, or "adjusted" — and the check is the transcript,
+where the same-turn `date` output must exist and match, not the artifact alone). Durations belong to the transcript parser, not self-report — never
 self-estimate one. Corrections to a wrong time are append-only `CORRECTION` lines,
 followed by a grep for the old value across every store touched.
 

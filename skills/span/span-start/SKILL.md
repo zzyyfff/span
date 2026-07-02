@@ -34,11 +34,16 @@ which erodes the rule where it matters):
   time into a record. (Observed twice at critical severity: times written from
   narrative feel, one surviving in two sibling stores after the body was corrected.)
 - **Provenance dates in a Write-tool artifact — copy from a `date` run THIS turn.**
-  The Write tool cannot expand `$(date)`; for a body's date stamps, run `date` in the
-  shell this turn and copy its output verbatim into the Write. The fabrication seam the
-  rule targets is a time produced *without* the instrument — from memory, from an
-  earlier turn, or "adjusted." A verbatim same-turn copy is instrument-sourced;
-  anything else is not.
+  Shell-append remains the preferred form wherever the write mechanism allows it (a
+  heredoc expands `$(date)`); this allowance exists ONLY because the Write tool
+  cannot. For a Write-authored body's date stamps, run `date` in the shell this turn
+  and copy its output verbatim into the Write. The fabrication seam the rule targets
+  is a time produced *without* the instrument — from memory, from an earlier turn, or
+  "adjusted." Know the residual: unlike a `$(date)` visible at the call site, a copy
+  is NOT checkable from the artifact alone — the check is the transcript (the `date`
+  output and the Write in the same turn, both harness-timestamped), and the audits
+  compare the copied value against the instrument output. A copy that has no same-turn
+  `date` output to match is a finding, not a stamp.
 
 If a time in a durable file turns out wrong, fix it with an append-only
 `CORRECTION ($(date …)): …` line where the format allows, and grep the OLD value
