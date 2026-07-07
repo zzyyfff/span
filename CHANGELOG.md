@@ -11,7 +11,10 @@
   re-check or disclose, dispositioned BEFORE the stamp. Closes the seam-read→stamp
   window a harness hook was observed mutating (2026-07-06 sender run), which the
   seal's `-newer`-than-stamp sweep structurally cannot see; post-stamp mutations stay
-  the a5 sweep's lane. Companion F20 rule in the parallel-launch guidance: hold
+  the a5 sweep's lane — provided its store set is filled with every session-touched
+  store at seal, post-stamp fix targets included (now stated at the re-hash site);
+  a re-hash disposition that edits a manifested file re-runs the re-hash until the
+  diff is clean or disclosed. Companion F20 rule in the parallel-launch guidance: hold
   Seam A fix application until Seam B commits, or re-hand Seam B the post-fix state.
 - **Pre-seal expectation line in both seam prompts (S3-reshape-1, cycle-4).** Seam A's
   and Seam B's prompts now carry: seal artifacts — fixity manifest, COMMITTED stamp,

@@ -543,9 +543,18 @@ turns two seams into one seam at double cost:
    see the pre-stamp gap; that mutation was disclosed only because the sender noticed
    manually. Disposition the discrepancy BEFORE writing the stamp: re-audit the
    changed file (or the changed region), or record in the body why the superseded
-   read stands. The re-hash lives HERE, not at seal, by design: anything mutated
-   AFTER the stamp is either your own finding-fix or a genuine subsequent event, and
-   the seal's `-newer`-than-stamp sweep already surfaces both. Then stamp the run:
+   read stands. **If the disposition itself edits any manifested file, re-run this
+   re-hash after the edit and diff again — loop until the diff is clean or every
+   remaining line is disclosed in the body; the stamp is written only over a
+   clean-or-disclosed diff.** A disposition edit can never lean on the seal sweep —
+   it predates the stamp by construction. The re-hash lives HERE, not at seal, by
+   design: anything mutated AFTER the stamp is either your own finding-fix or a
+   genuine subsequent event, and the seal's `-newer`-than-stamp sweep surfaces both
+   — PROVIDED the sweep's `<stores touched this session>` set is filled honestly at
+   seal: every post-stamp fix target and every `$_ARTIFACTS` member belongs in that
+   set (the fix-by-search rule makes every fix target a session-touched store; the
+   a5 fill is where that guarantee becomes an actual file list — an omitted store
+   is an unaudited store). Then stamp the run:
    ```bash
    date '+%Y-%m-%dT%H:%M:%S%z (%s)' > "$_AUDIT_DIR/COMMITTED"
    ``` Then apply findings in place. **Fix by search, not by memory:** grep the OLD
