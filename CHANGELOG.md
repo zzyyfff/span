@@ -10,6 +10,51 @@
   mid-session switch (144-row census, 0 multi-model run windows; PR #25 comment
   thread). A materially mid-run switch (models dict >1 key) is a noted rare exception
   that gets a deeper look when it first occurs. S7/§5.1 closed.
+- **S3 — measurement-pass timing rule (span-start step 4).** A sender-side
+  measurement pass is explicitly NOT required by the skill; when one runs, it
+  launches after the step-5 seal, or carries a pre-seal expectation block (the
+  RECEIVER-TIME analog), or is deferred into a queued review batch with the
+  deferral recorded. The addendum stub is marked `pending measurement` while a pass
+  is in flight or queued. Pre-seal passes were observed emitting true-at-launch
+  false findings.
+- **S4 — reference-by-content rule (span-start step 1.7 + What-NOT-to-do).**
+  Internal and cross-store references name the thing and carry a grep-anchor —
+  never a position, ordinal, line-number pin, or bare unresolvable slug; a
+  positional reference is a staleness class created at write time.
+- **S5 — five battery/body authoring patterns (span-start step 1.7):** functional
+  battery rows (first observed 2026-07-03 on Opus 4.8); state-dependent expected
+  values with the drift-direction caveat; PENDING as a fixed sequence, not a menu;
+  rows name their checkout + pre-merge numbers re-measured post-merge; the
+  expectation-phrasing family (at-least artifact sets / OR-branches, written-out
+  expected values — never "same", inline instrument caveats, counts carry their
+  compute command).
+- **S10 — fixity self-test at seal (span-start, new a4b; fail-closed).** The
+  FIXITY-COMMAND block is extracted from the body AS WRITTEN, run non-interactively
+  (stdin closed, short timeout), and its stdout diffed against FIXITY-EXPECTED; any
+  diff or non-empty stderr blocks the seal; exactly one of each block required
+  (zero or multiple is itself seal-blocking); never generalized to other body
+  blocks. Template hardening in a4: `awk '{print $1}'` replaces `tr -d ' '` (the
+  observed quoted-space transcription-rot point) and the body append prefers a
+  quoted heredoc over echo. a5's order sentence: manifest first, self-test next,
+  sweep last.
+- **N7 — seal completeness reconciliation (span-start, new a4c; mechanical).**
+  Placeholder grep ("To be appended", `pending measurement` past its window) +
+  unbacked "embedded/shown above" reference check over the sealed artifacts, plus a
+  session-scoped walk of PENDING items' artifact sets. Hosts N1's deterministic
+  subset; N1's semantic half deferred (trigger: class recurs after N2+N3+N7 ship).
+- **N3 (sender twin) — durable-duration rule (span-start preamble).** One sentence,
+  word-for-word twin of the span-receive line: durations/deltas in durable files
+  are computed from two instrument-quoted transcript timestamps, or omitted —
+  never estimated from feel.
+- **N9 (sender) — destructive-action precheck block (span-start step 1.8).** A body
+  carrying a pending delete/purge/rollback/overwrite must state the gating
+  caps/limits with numbers, deadline coupling vs decoupling, and the verification
+  method at the granularity the decision needs (founding: a SEV1
+  false-certification feeding a delete consent).
+- **S7 refinements — model-attribution template comments (span-start).** Addenda
+  appended in a later window state their own writing model (or explicitly inherit
+  it); model_switch notes record the base model id with any harness variant suffix
+  (e.g. `[1m]`) noted in the same line. Receive-side twin comment pending sync.
 
 ### Docs
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
