@@ -55,6 +55,15 @@
   appended in a later window state their own writing model (or explicitly inherit
   it); model_switch notes record the base model id with any harness variant suffix
   (e.g. `[1m]`) noted in the same line. Receive-side twin comment pending sync.
+- **N5 — de-stale hardening, folded into the existing step-2 pass (span-start; no
+  new passes).** The step-2 grep list gains the old VALUES being corrected (shas,
+  counts, dates — not just state words); the same pass sweeps the same file being
+  edited for superseded paragraphs left contradicting an appended update; a copy
+  census fires only when a fix changes a value; one authoring line: mutable
+  counts/states in secondary stores are POINTERS to the canonical store, not
+  copies. Cost: model-attention added to every span-start step 2 — the post-merge
+  rescan measures the delta; §5.2's structural-redesign trigger is "stale-index
+  class recurs AFTER this hardening."
 
 ### Docs
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
