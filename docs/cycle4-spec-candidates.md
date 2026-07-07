@@ -9,6 +9,10 @@ run ids locally via `history.jsonl` and the dev-feedback front-matter's `run_id`
 Companion to `docs/cycle4-prep-brief.md` (§7 carries the round-4 watch-list; this doc
 carries the Fable-window additions). Ordering below is by proposed priority.
 
+S1–S9 landed with the 2026-07-06 mining pass (PR #25); S10 added 2026-07-07 from the
+next morning's receive (placed before S9, which is out-of-repo routing, per the
+priority ordering).
+
 ---
 
 ## S1 — Receiver completion signal (skill text; SEV2, user-reported)
@@ -184,6 +188,44 @@ the 07-02 "cycle-4 nit"; formalized here.
 **Evidence.** warning census (basis: digit-normalized warning strings over all history
 rows, 2026-07-06); prep-brief investigation record. **Size: S–M** (code + allowlist +
 tests).
+
+## S10 — Fixity-command rerunnability self-test at seal (added 2026-07-07, post-receive)
+
+**Problem.** The FIXITY-COMMAND block's output (FIXITY-EXPECTED) is shell-generated,
+but the command copy **embedded in the body text** can rot in transcription. Observed
+2026-07-07: the sealed body's command carried `tr -d  ` with the quoted space argument
+(`' '`) missing, while the shipped a4 template at the same commit is intact — so the
+receiver's verbatim rerun emitted a `tr` usage error per file and an empty `size=`
+field. (The FIXITY-EXPECTED sizes were populated, so *some* correct invocation ran at
+authoring; the exact point in the generate/copy path where the quotes were lost is not
+evidenced — the defect that matters is the embedded text itself.) sha256 still matched,
+but half the manifest's discriminating power silently degraded, and the receiver had to
+reconstruct a corrected command instead of rerunning verbatim. The seal step's own
+guarantee is "the receiver reruns it verbatim" (span-start step a4); nothing at seal
+verifies that the *embedded text* still executes and reproduces FIXITY-EXPECTED.
+
+**Spec.** span-start seal step, between a4 and a5 (before the subsequent-events sweep,
+which must stay the last body-facing check): extract the FIXITY-COMMAND fenced block
+from the body file as written, execute the extracted text, and diff its stdout against
+the body's FIXITY-EXPECTED block. Guards (fail closed): require exactly ONE
+FIXITY-COMMAND and ONE FIXITY-EXPECTED block in the body — zero or multiple is itself a
+seal-blocking finding; run the extracted text non-interactively with stdin closed and a
+short timeout; the manifest command shape is read-only by construction (shasum/wc over
+absolute paths) and the self-test must not be generalized to executing arbitrary body
+blocks. Any diff or non-empty stderr BLOCKS the seal and is triaged — transcription rot
+is the observed class, but a referenced file changing/disappearing or a stale expected
+block produce the same signal; fix the body (or the manifest) and re-test before
+sealing. Body fixes from this test land before a5, preserving "manifest first, sweep
+last." One extraction + diff, seconds of wall-clock. The property under test is
+**"rerunnable from the body text," not "ran once in my shell"** — the same family as S5
+pattern 1 (instrument the artifact, not the memory of it) and S4 (what you wrote is
+what rots).
+
+**Evidence.** Receive run 20260707T084235-96298-159d0f (2026-07-07, catch
+`seam=fixity class=fixity-command-quoting-defect`); the shipped a4 template verified
+correct at the same commit (`tr -d ' '` intact in span-start SKILL.md), isolating the
+rot to the transcription layer, not the template. **Size: S** (skill text; optionally a
+few lines of extraction shell given inline).
 
 ## S9 — Out-of-repo: zsh `$pipestatus` bug in the codex launcher skill (route upstream)
 
