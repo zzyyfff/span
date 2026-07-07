@@ -46,16 +46,21 @@ followed by a grep for the old value across every store touched.
    `~/.claude/projects/<project-slug>/memory/` for `span-handoff-*.md` (newest first).
    If neither exists, **fail loudly**: tell the user no span handoff was found for
    this project and stop — do not improvise an orientation from memory alone.
-3. **Mint your run id and mark the run** — before the battery, so early catches can
-   carry it:
+3. **Mint your run id and mark the run** — AFTER the body is located (previous item)
+   and its `SPAN-RUN:` line has been read THIS session, and before the battery, so
+   early catches can carry it:
    ```bash
    _RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
    _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
    echo "[SPAN-META run=$_RUN links=<the body's SPAN-RUN value, or none> version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort-or-unknown> tier=full]"
    ```
-   (`links=` correlates this receive to its sender run — grep the body for `SPAN-RUN:`;
-   older bodies without one get `links=none`.) Shell variables do NOT persist between
-   tool calls: in every later marker echo, PASTE the literal run id from this output.
+   (`links=` correlates this receive to its sender run — its value comes from the
+   located body's `SPAN-RUN:` line, grepped THIS session before the mint; older bodies
+   without one get `links=none`, the only substitute value. Never mint with a
+   placeholder intending to fill it in later — a mint batched ahead of the body read
+   was observed to seal `links=PENDING` into the marker.) Shell variables do NOT
+   persist between tool calls: in every later marker echo, PASTE the literal run id
+   from this output.
 4. Run the handoff body's verification-command battery, every command, this session.
    Report it **per row** (command → observed → expected → its on-fail action if the
    body names one), never as a bare pass-count headline — "9/9" is an unread marker;
