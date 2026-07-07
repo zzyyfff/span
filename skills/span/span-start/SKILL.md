@@ -343,6 +343,16 @@ for gaming patterns.
    user's authorization must NAME the exact artifact — the harness permission
    classifier rejects generic approvals ("routine cleanup sounds good" was rejected
    twice in dogfood #1; "delete the branch from phase one" passed).
+   **Destructive-action precheck block (any pending delete / purge / rollback /
+   overwrite, local or remote):** a body that carries a pending destructive action
+   MUST include a precheck block stating (1) the gating caps or limits WITH their
+   numbers — what threshold actually authorizes the action; (2) whether each
+   deadline is coupled to or decoupled from the action — a decoupled deadline read
+   as coupled manufactures false urgency toward an irreversible act; and (3) the
+   verification method at the granularity the decision needs — a coverage check
+   certified at coarser granularity structurally hides exactly the gaps the decision
+   turns on (observed at SEV1: a coverage-certification method whose construction
+   could not surface its own gaps, feeding a pending delete consent).
 
 9. **Transcript breadcrumb (Wave-1 foundation for receiver transcript-lookup).** Record,
    as a `SENDER TRANSCRIPT:` line in the handoff body, the absolute path to THIS session's
