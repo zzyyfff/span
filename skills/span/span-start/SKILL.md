@@ -22,7 +22,9 @@ you go, and the pre-/clear cost collapses.
 
 **Time values come from instruments, never from your head (both modes):** every clock
 time, date, or duration that lands in a durable file comes from an instrument **this
-turn**, never from memory or narrative feel. The rule splits by risk (0.5.1 — the
+turn**, never from memory or narrative feel. A duration or delta written into a
+durable file is computed from two instrument-quoted timestamps that both appear in
+the transcript, or omitted — never estimated from feel. The rule splits by risk (0.5.1 — the
 absolutist "never retype" form made every Write-tool body technically non-compliant,
 which erodes the rule where it matters):
 - **Causal/ordering times and ALL durations — shell-appended, no exceptions.** Any time
