@@ -445,7 +445,7 @@ turns two seams into one seam at double cost:
    for f in $_ARTIFACTS; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done > "$_AUDIT_DIR/seam-read-manifest.txt"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
-     "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Battery rows tagged 'RECEIVER-TIME expectation' are authored for receiver-time: audit them against the tag's pre-seal value, not the row's expect value; a pre-seal state that contradicts the tag's value is still a finding. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
+     "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Battery rows tagged 'RECEIVER-TIME expectation' are authored for receiver-time: audit them against the tag's pre-seal value, not the row's expect value; a pre-seal state that contradicts the tag's value is still a finding. Seal artifacts — fixity manifest, COMMITTED stamp, acceptance flip — land at seal; their absence before that is by-design, not a finding. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
      </dev/null \
      > "$_AUDIT_DIR/codex.md.tmp" \
      2> "$_AUDIT_DIR/codex.stderr.log"
@@ -495,7 +495,11 @@ turns two seams into one seam at double cost:
    given a bad path confabulates a confident wrong story. Pass `$_AUDIT_DIR` (the
    literal expanded path) INSIDE the sub-agent's prompt — never a fixed `/tmp` path
    and never ask it to re-derive the project itself (both misresolved under
-   concurrency). When the sub-agent returns, YOU persist its findings verbatim to
+   concurrency). Its prompt, like Seam A's, carries the pre-seal expectation line —
+   "seal artifacts — fixity manifest, COMMITTED stamp, acceptance flip — land at
+   seal; their absence before that is by-design, not a finding" — so seam finding
+   slots aren't burned on timing artifacts (pre-seal readers have twice spent a
+   finding on the not-yet-written seal state). When the sub-agent returns, YOU persist its findings verbatim to
    `$_AUDIT_DIR/subagent.md` (write-capable types may write it themselves; either way
    the committed file, not the chat return, is the artifact of record).
 4. **Collect by commit protocol — the committed artifact is the ONLY success signal.**
