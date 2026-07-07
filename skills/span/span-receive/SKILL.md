@@ -230,7 +230,11 @@ Ask yourself, verbatim, and answer in writing:
 > unverified."
 
 Classify every claim from your step-3 report: **defended** (name the tool call) /
-**inherited** (name the source and its date) / **unverified** (say so). The open,
+**inherited** (name the source and its date) / **unverified** (say so). Decompose
+compound load-bearing claims into their atomic parts before dispositioning — a
+battery row defends only what its command actually touched; the parts it never
+touched carry their own defended / inherited / unverified status instead of riding
+the row's pass. The open,
 categorial form of this probe is the point — it surfaces inheritances a directive
 checklist ("did you check X?") does not.
 
