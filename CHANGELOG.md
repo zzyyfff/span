@@ -3,6 +3,26 @@
 ## Unreleased
 
 ### Added
+- **Seam-read manifest + pre-stamp re-hash (S6, cycle-4).** `/span-start` step 3's
+  Seam A launch template now writes `seam-read-manifest.txt` (sha256/size/path, the
+  a4 fixity format) over `$_ARTIFACTS` — the set both seams read; immediately before
+  the `COMMITTED` stamp the same command re-runs and is diffed against the launch
+  copy. Any changed line means the seams audited a superseded copy of that path —
+  re-check or disclose, dispositioned BEFORE the stamp. Closes the seam-read→stamp
+  window a harness hook was observed mutating (2026-07-06 sender run), which the
+  seal's `-newer`-than-stamp sweep structurally cannot see; post-stamp mutations stay
+  the a5 sweep's lane. Companion F20 rule in the parallel-launch guidance: hold
+  Seam A fix application until Seam B commits, or re-hand Seam B the post-fix state.
+- **Pre-seal expectation line in both seam prompts (S3-reshape-1, cycle-4).** Seam A's
+  and Seam B's prompts now carry: seal artifacts — fixity manifest, COMMITTED stamp,
+  acceptance flip — land at seal; their absence before that is by-design, not a
+  finding. Stops seam finding slots being burned on timing artifacts (observed twice).
+- **Marker-emission completeness — sender half (N2, cycle-4).** Twin rule in
+  `/span-start` step 3.4, word-identical to the receive side: every dispositioned
+  audit or measurement finding gets its own `[SPAN-CATCH …]` marker at disposition
+  time, or an explicit one-line no-marker rationale in the feedback file; the marker's
+  `seam=` (catch) or `caught_by=` (near-miss) reflects what actually caught it per
+  the account itself, never a default.
 - **`model_switch` feedback front-matter line (S7, CEO-decided 2026-07-07).** Both
   skill templates gain one optional line recording session-level model switches
   ("what switched, when relative to the steps"). Parser run-stamps are unchanged and
@@ -12,6 +32,12 @@
   that gets a deeper look when it first occurs. S7/§5.1 closed.
 
 ### Docs
+- **Failure-modes rows 29–32** (`skills/span/handoff-failure-modes.md`): mid-span
+  governor/hook collision (defended — seam-read manifest + pre-stamp re-hash);
+  content-scanning guard false positive (partial — exclude-the-line workaround +
+  disclosure); instrument-silent-write (defended — the acceptance-flip helper prints
+  the exact `ACCEPTANCE:` line it wrote); concurrent-writer-assumed-dead (defended —
+  liveness probe before cross-session appends).
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
   FIXITY-COMMAND embedded in a handoff body is rerunnable from the body text.
   Candidate only — cycle-4-gated like S1–S9.
