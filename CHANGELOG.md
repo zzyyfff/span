@@ -38,9 +38,11 @@
 - **Failure-modes rows 29–32** (`skills/span/handoff-failure-modes.md`): mid-span
   governor/hook collision (defended — seam-read manifest + pre-stamp re-hash);
   content-scanning guard false positive (partial — exclude-the-line workaround +
-  disclosure); instrument-silent-write (defended — the acceptance-flip helper prints
-  the exact `ACCEPTANCE:` line it wrote); concurrent-writer-assumed-dead (defended —
-  liveness probe before cross-session appends).
+  disclosure); instrument-silent-write and
+  concurrent-writer-assumed-dead (both defended by mechanisms that ship in the
+  cycle-4 receive-side completion-signal PR — the acceptance-flip helper printing
+  the exact `ACCEPTANCE:` line it wrote, and the liveness probe before
+  cross-session appends; merge that PR first).
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
   FIXITY-COMMAND embedded in a handoff body is rerunnable from the body text.
   Candidate only — cycle-4-gated like S1–S9.
