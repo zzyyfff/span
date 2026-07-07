@@ -794,6 +794,25 @@ after-the-fact update.)
       land BEFORE a5, preserving manifest-first / sweep-last. The manifest command
       shape is read-only by construction (`shasum`/`wc` over absolute paths); do
       NOT generalize this self-test to executing any other body block.
+   a4c. **Seal completeness reconciliation** (mechanical; fixes land before a5).
+      Two greps and one bounded walk over the artifacts being sealed:
+      - **Unfilled placeholders:** grep the feedback file (dev mode) and the body
+        for placeholder text — "To be appended", "TBD", and any `pending
+        measurement` stub whose pass is neither in flight nor queued with a
+        recorded disposition (step 4's timing rule). A stub past its window is an
+        abandonment wearing a progress marker.
+      - **Unbacked "embedded above" references:** every "embedded above" / "shown
+        above" must resolve to an actual embed in the same file — a sealed file
+        claiming evidence "embedded above" that nothing above contains is the
+        marker-substitution failure in miniature (both classes observed in one
+        sealed feedback file).
+      - **PENDING artifact-set walk (scoped):** for each PENDING item in the body,
+        walk its artifact SET against THIS SESSION'S OWN events only — did anything
+        this session touched (edits, commits, moves, deletions) change what the
+        item's artifact list names? The world's ambient changes are the receiver's
+        battery's job; your own are yours.
+      Each hit is filled, corrected, or converted to an explicit
+      deferral-with-trigger before 1b.
    a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
       the audits committed is unaudited:
       ```bash
