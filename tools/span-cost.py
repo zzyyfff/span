@@ -308,17 +308,36 @@ def _is_template_value(v):
     return not isinstance(v, str) or "$" in v or v.startswith("<")
 
 
-def _meta_completeness(fields):
-    """Count of identity fields present with a real value — 'PENDING' (the
-    skills' placeholder for a links= not yet known) does not count. Basis of
-    the v2.2 most-complete-wins META ranking: a later META carrying
-    links=<real id> must beat an earlier links=PENDING, which passes the
-    template test (no '$', no '<') and used to win on first-arrival."""
-    return sum(
-        1
-        for k in META_KEYS
-        if isinstance(fields.get(k), str) and fields[k].strip().upper() != "PENDING"
+# META values that are syntactically present but carry no real identity — a
+# degraded capture writes these when the real value was unavailable. They do
+# NOT count toward completeness (finding 1), so a later META with real values
+# beats an earlier all-degraded one instead of tying and losing to
+# first-arrival. They remain VALID to record when no better META exists.
+# 'pending' is the skills' not-yet-known links= placeholder.
+_UNFILLED_META_VALUES = {"", "unknown", "none", "pending"}
+
+
+def _meta_field_filled(v):
+    """True when a META identity value is REAL — a string that is neither a
+    template/unexpanded form ($_RUN, <placeholder>) nor a degraded fill
+    ('unknown', 'none', 'PENDING', empty). Only real values score toward
+    completeness; everything else is present-but-unfilled."""
+    return (
+        isinstance(v, str)
+        and not _is_template_value(v)
+        and v.strip().lower() not in _UNFILLED_META_VALUES
     )
+
+
+def _meta_completeness(fields):
+    """Count of identity fields present with a REAL value (see
+    _meta_field_filled). Basis of the v2.2 most-complete-wins META ranking: a
+    later META carrying real values must beat an earlier degraded one — e.g.
+    version=v0.5.2 effort=high links=<real id> over version=unknown
+    effort=unknown links=none (or links=PENDING) — rather than tie on a naive
+    present-key count and lose to first-arrival. Degraded values stay VALID to
+    record when they are the only META present; they simply do not score."""
+    return sum(1 for k in META_KEYS if _meta_field_filled(fields.get(k)))
 
 
 def _marker_hits(events, lo, hi):

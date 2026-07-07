@@ -707,6 +707,42 @@ def main():
        repr(r15["link_run_id"]))
     ok(r15["run_id"] == "r-f7", "F7: identity fields otherwise unchanged", repr(r15["run_id"]))
 
+    # ---- finding 1 (codex): 'unknown'/'none'/'' are NOT real values, so an
+    # earlier degraded META must not tie-and-win over a later real-valued one.
+    # Earlier fills version=unknown effort=unknown links=none (all present, so a
+    # naive present-key count scores it 5 and earliest-wins keeps it); real-value
+    # completeness scores it 2 (run, tier) and the later META wins.
+    events18 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r version=unknown effort=unknown tier=full links=none]'",
+                   1, tid="tu-m18a"),
+        tool_result_event("[SPAN-META run=r version=unknown effort=unknown tier=full links=none]",
+                          1, 30, tid="tu-m18a"),
+        bash_event("echo '[SPAN-META run=r version=v0.5.2 effort=high tier=full links=r-sender9]'",
+                   2, tid="tu-m18b"),
+        tool_result_event("[SPAN-META run=r version=v0.5.2 effort=high tier=full links=r-sender9]",
+                          2, 30, tid="tu-m18b"),
+        user_text("done", 5),
+    ]
+    r18 = analyze(events18)[0]
+    ok(r18["span_version"] == "v0.5.2" and r18["effort"] == "high"
+       and r18["link_run_id"] == "r-sender9",
+       "finding 1: later real-valued META beats earlier unknown/none-filled META",
+       json.dumps({k: r18[k] for k in ("span_version", "effort", "link_run_id")}))
+    # a lone degraded META is still recorded — unfilled ≠ discarded
+    events18b = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r version=unknown effort=unknown tier=full links=none]'",
+                   1, tid="tu-m18c"),
+        tool_result_event("[SPAN-META run=r version=unknown effort=unknown tier=full links=none]",
+                          1, 30, tid="tu-m18c"),
+        user_text("done", 5),
+    ]
+    r18b = analyze(events18b)[0]
+    ok(r18b["run_id"] == "r" and r18b["span_version"] == "unknown",
+       "finding 1: a lone degraded META is still recorded (unfilled ≠ discarded)",
+       json.dumps({k: r18b[k] for k in ("run_id", "span_version")}))
+
     # ---- S8: untimed-event triage (v2.2). Known non-temporal harness metadata
     # is counted in additive row fields and summarized once per scan; only
     # untimed events of NON-allowlisted types warn per run.
