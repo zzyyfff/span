@@ -154,7 +154,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 SCHEMA_VERSION = 2
-PARSER_VERSION = "2.1"
+PARSER_VERSION = "2.2"
 SKILLS = ("span-start", "span-receive")
 
 # --check-triggers thresholds — TUNABLE; revisit as review-cadence data accumulates.

@@ -94,7 +94,7 @@ def main():
     ok(len(runs) == 1, "window 1: one run detected")
     r = runs[0]
     ok(r["schema_version"] == 2, "schema_version == 2")
-    ok(r["parser_version"] == "2.1", "parser_version == '2.1'")
+    ok(r["parser_version"] == "2.2", "parser_version == '2.2'")
     ok(r["run_id"] == "r-abc123", "META run_id", repr(r["run_id"]))
     ok(r["span_version"] == "0.5.0", "META span_version (out-of-order keys)", repr(r["span_version"]))
     ok(r["effort"] == "high", "META effort", repr(r["effort"]))
