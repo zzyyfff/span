@@ -425,6 +425,36 @@ def main():
        == {"README run total stale", "CHANGELOG assertion count stale"},
        "preserved catches keep their distinct would= text", json.dumps(r13["catches"]))
 
+    # ---- finding 4 (codex, ACCEPTED loss mode — NOT a bug, documented): the
+    # dedup key whitespace-collapses would=, so two catches whose would= differ
+    # ONLY in whitespace formatting collapse to ONE. This is the deliberate
+    # trade-off: re-injected marker copies routinely differ in line-wrapping
+    # across echo/read-back contexts, and that is the exact duplication killed.
+    # Any NON-whitespace would= difference still keeps both (events13 above).
+    events_ws = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-ws version=v0.5.2 effort=high tier=full links=none]'",
+                   1, tid="tu-mws"),
+        tool_result_event("[SPAN-META run=r-ws version=v0.5.2 effort=high tier=full links=none]",
+                          1, 30, tid="tu-mws"),
+        bash_event("echo '[SPAN-CATCH run=r-ws seam=A class=c would=one   two    three]'",
+                   2, tid="tu-aws"),
+        tool_result_event("[SPAN-CATCH run=r-ws seam=A class=c would=one   two    three]",
+                          2, 30, tid="tu-aws"),
+        bash_event("echo '[SPAN-CATCH run=r-ws seam=A class=c would=one two three]'",
+                   3, tid="tu-bws"),
+        tool_result_event("[SPAN-CATCH run=r-ws seam=A class=c would=one two three]",
+                          3, 30, tid="tu-bws"),
+        user_text("done", 6),
+    ]
+    r_ws = analyze(events_ws)[0]
+    # ACCEPTED, documented loss: 'one   two    three' and 'one two three' are two
+    # emissions but collapse to one catch because the key normalizes would=
+    # whitespace. Asserting the loss so a future change to it is a conscious one.
+    ok(r_ws["catch_count"] == 1,
+       "finding 4 (accepted loss): whitespace-only would= difference collapses to one catch",
+       json.dumps(r_ws["catches"]))
+
     # full ×4 re-injection: command (unexpanded) + tool_result (expanded) +
     # heredoc feedback-file embed (write) + read-back of that file = ONE catch
     events14 = [

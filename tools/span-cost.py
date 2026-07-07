@@ -449,7 +449,12 @@ def attribute_markers(events, run_specs, runs):
     then earliest. The same content legitimately emitted in TWO different
     runs' windows still counts in both (codex review finding 3), and two
     genuine same-class catches with different would= text both survive —
-    (seam,class) alone would be lossy.
+    (seam,class) alone would be lossy. ACCEPTED LOSS (documented trade-off,
+    codex finding 4): because the key whitespace-collapses would=, two GENUINE
+    catches that differ ONLY in would= whitespace formatting collapse to one —
+    deliberately, since re-injected marker copies routinely differ only in
+    line-wrapping across echo/read-back contexts, which is exactly the
+    duplication this kills.
     Template-form markers (placeholder seam/class/caught_by) and markers with
     required keys missing are counted per containing window, never attributed."""
     id_to_run = {}
