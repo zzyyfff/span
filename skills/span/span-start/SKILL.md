@@ -387,9 +387,14 @@ evidence). Mark step 1 complete.*
      body, its **MEMORY.md pointer line**, and any CLAUDE.md mention — and update all of
      them. Grep for the old VALUES being corrected — the superseded sha, count, date —
      not only state words: a corrected value's stale twin matches no "pending" /
-     "current" token. And when any fix changes a value (a step-2 correction now, or a
-     catch fix later in the run), run a copy census for that value across the stores
-     this session touched — value-changing fixes only; a wording fix needs no census.
+     "current" token. For low-entropy values (a bare count like `21`, a short date),
+     grep the value TOGETHER with its claim noun or a nearby anchor word — and treat
+     bare-value hits as candidates to read, never as fixes to apply. The copy census:
+     when a fix changes what a durable claim asserts — a factual value or state whose
+     truth conditions moved (sha, count, date, status), not a typo or wording repair —
+     grep that fact's old value across the durable stores this session wrote or
+     corrected (memory bodies, MEMORY.md, CLAUDE.md, README/docs, GH issues, the
+     handoff body — not audit artifacts, feedback files, or code).
      A fact fixed in one place and left stale in its pointer line is the common
      half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
      actually changed: a gratuitous re-date dirties the tree and can break the clean-tree

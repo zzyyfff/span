@@ -62,8 +62,10 @@
   census fires only when a fix changes a value; one authoring line: mutable
   counts/states in secondary stores are POINTERS to the canonical store, not
   copies. Cost: model-attention added to every span-start step 2 — the post-merge
-  rescan measures the delta; §5.2's structural-redesign trigger is "stale-index
-  class recurs AFTER this hardening."
+  rescan measures the delta. The de-stale structural-redesign question
+  (cycle4-prep-brief, "De-stale structural redesign" item) stays armed with the
+  corrected trigger: the **stale-index-state-claim class** recurs after this
+  hardening ships.
 
 ### Docs
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
