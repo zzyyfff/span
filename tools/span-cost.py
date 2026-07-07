@@ -817,6 +817,29 @@ def existing_history_keys(hist_path):
     return keys
 
 
+def append_history(hist_path, runs):
+    """--append-history: append each run not already present in the history
+    file (keyed by session_id + skill + started_at); runs whose key is already
+    stored are skipped. Returns {"appended": n, "refreshed": n, "skipped": n}
+    ("refreshed" is always 0 in this form). Prints a one-line summary to
+    stderr, as main() always has."""
+    hist = os.path.expanduser(hist_path)
+    parent = os.path.dirname(hist)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    seen = existing_history_keys(hist)
+    new = [r for r in runs if run_key(r) not in seen]
+    with open(hist, "a", encoding="utf-8") as f:
+        for run in new:
+            f.write(json.dumps(run) + "\n")
+    print(
+        f"appended {len(new)} new run(s) to {hist} "
+        f"({len(runs) - len(new)} already present, skipped)",
+        file=sys.stderr,
+    )
+    return {"appended": len(new), "refreshed": 0, "skipped": len(runs) - len(new)}
+
+
 def newest_review(reviews_path):
     """(epoch, row) of the newest parseable review row, or None. Second return
     value: whether the file exists at all."""
@@ -1055,20 +1078,7 @@ def main(argv=None):
         )
 
     if args.append_history and runs:
-        hist = os.path.expanduser(args.append_history)
-        parent = os.path.dirname(hist)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        seen = existing_history_keys(hist)
-        new = [r for r in runs if run_key(r) not in seen]
-        with open(hist, "a", encoding="utf-8") as f:
-            for run in new:
-                f.write(json.dumps(run) + "\n")
-        print(
-            f"appended {len(new)} new run(s) to {hist} "
-            f"({len(runs) - len(new)} already present, skipped)",
-            file=sys.stderr,
-        )
+        append_history(args.append_history, runs)
 
     if args.rebuild_history:
         return rebuild_history(args.rebuild_history, runs, visited)

@@ -457,6 +457,26 @@ def main():
         ok(rc == 1 and "refusing" in buf.getvalue(), "rebuild with zero runs is refused")
         ok(len([json.loads(x) for x in open(hist2)]) == 3, "refused rebuild leaves file untouched")
 
+    # ---- append_history extraction (module-level; main() delegates): same
+    # blind-key behavior as the old inline block — new keys appended, existing
+    # keys skipped — now pinned via the returned stats
+    with tempfile.TemporaryDirectory() as td:
+        hist3 = os.path.join(td, "hist3.jsonl")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            stats = sc.append_history(hist3, [r, r7])
+        ok(stats == {"appended": 2, "refreshed": 0, "skipped": 0},
+           "append_history: fresh file gets both runs", json.dumps(stats))
+        ok(len(open(hist3).readlines()) == 2, "append_history: two rows on disk")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            stats = sc.append_history(hist3, [r, r7])
+        ok(stats["appended"] == 0 and stats["skipped"] == 2,
+           "append_history: re-append of same keys skips both", json.dumps(stats))
+        ok(len(open(hist3).readlines()) == 2, "append_history: file unchanged on skip")
+        ok("appended 0 new run(s)" in buf.getvalue(),
+           "append_history: summary line still printed", buf.getvalue())
+
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
 
