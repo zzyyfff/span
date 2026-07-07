@@ -102,10 +102,18 @@ Marker channels and attribution (v2.1 — the 2026-07-02 dogfood-#3 fixes):
   matching no run here and outside every window are ORPHANS — counted per
   transcript on stderr, attributed nowhere (typically embedded copies of
   other sessions' markers, read from feedback files during review).
-- Identical raw marker strings deduplicate first-wins per TRANSCRIPT (v2.0:
-  per window): an echoed marker reappears verbatim in its own tool_result,
-  and feedback files embed the same marker lines verbatim; all copies count
-  once.
+- CATCH/NEARMISS occurrences deduplicate SESSION-WIDE on normalized content
+  — attributed run + seam/class/caught_by + would — not on the raw string
+  (v2.1 behavior). One emission surfaces up to 4× in a transcript: the echo's
+  command string (run= often unexpanded), its expanded tool_result, and
+  re-injections when the feedback file that embeds the marker verbatim (by
+  mandate) is written and read back. Raw-string dedup collapsed only
+  byte-identical copies, so the unexpanded command twin + expanded result
+  twin counted the same catch TWICE (v2.1 rows: every catch on the affected
+  runs exactly ×2; attributed from run 20260704T100439's transcript). The
+  expanded, run-id-bearing occurrence is preferred as authoritative. Content
+  dedup is NOT (seam,class) collapse: two genuine same-class catches with
+  different would= text both survive.
 
 Immunity rule (policy, load-bearing): a self-disclosed [SPAN-NEARMISS] marker
 is diligence, not a defect. Tooling and reviews must NEVER treat emitting one
@@ -354,10 +362,19 @@ def attribute_markers(events, run_specs, runs):
       un-attributed (codex review finding 2).
     - otherwise → orphan: counted once per raw string, attributed nowhere
       (embedded copies of other sessions' markers, read during review).
-    Dedup is per (raw, attribution target), not per raw alone: the echo
-    command, its tool_result, and any feedback-file embed of ONE emission
-    collapse to one count, while the same raw string legitimately emitted in
-    TWO different runs' windows counts in both (codex review finding 3).
+    Dedup (v2.2) is per (attribution target, normalized content) — kind +
+    seam/class/caught_by + whitespace-collapsed would — NOT per raw string:
+    the echo command (run= possibly unexpanded), its expanded tool_result,
+    and any feedback-file embed or read-back of ONE emission collapse to one
+    count even where their raw strings differ. The v2.1 (raw, target) dedup
+    missed the unexpanded-command/expanded-result twin pair, counting every
+    such catch ×2. Among duplicates the expanded, run-id-joined occurrence
+    wins (authoritative marker_run_id/in_window; no spurious unexpanded-run
+    warning when an expanded twin exists), emission channels beat read-backs,
+    then earliest. The same content legitimately emitted in TWO different
+    runs' windows still counts in both (codex review finding 3), and two
+    genuine same-class catches with different would= text both survive —
+    (seam,class) alone would be lossy.
     Template-form markers (placeholder seam/class/caught_by) and markers with
     required keys missing are counted per containing window, never attributed."""
     id_to_run = {}
@@ -377,11 +394,13 @@ def attribute_markers(events, run_specs, runs):
         for _ in runs
     ]
     orphans = 0
-    seen_pairs = set()   # (raw, target_index) — one count per emission per target
     seen_invalid = set() # raw — malformed/template/orphan counted once per raw
+    best = {}            # (target, kind, content key) → best-ranked occurrence
+    seq = 0
     for k, src, raw, kind, fields, ts_iso in _marker_hits(events, 0, len(events)):
         if kind == "SPAN-META":
             continue
+        seq += 1
         widx = window_index(k)
         required = {"seam", "class"} if kind == "SPAN-CATCH" else {"class", "caught_by"}
         if not (required <= fields.keys()):
@@ -411,20 +430,41 @@ def attribute_markers(events, run_specs, runs):
                 seen_invalid.add(raw)
                 orphans += 1
             continue
-        if (raw, target) in seen_pairs:
-            continue
-        seen_pairs.add((raw, target))
-        if unexpanded_fallback:
+        # content key: run= is deliberately EXCLUDED (the unexpanded twin says
+        # $_RUN where the expanded twin says the real id — that is the ×2 bug);
+        # would= is whitespace-collapsed for the key only, stored verbatim
+        content = (
+            (fields["seam"],) if kind == "SPAN-CATCH" else (fields["caught_by"],)
+        ) + (fields["class"], " ".join(fields.get("would", "").split()))
+        key = (target, kind) + content
+        # rank: expanded (usable run=) beats template-form, emission channels
+        # beat read-backs, then earliest occurrence wins
+        rank = (0 if run_usable else 1, 0 if src != "result" else 1, seq)
+        cand = {
+            "rank": rank, "order": seq, "kind": kind, "fields": fields,
+            "raw": raw, "mrid": mrid, "widx": widx, "target": target,
+            "ts": ts_iso, "unexpanded_fallback": unexpanded_fallback,
+        }
+        prev = best.get(key)
+        if prev is None:
+            best[key] = cand
+        elif rank < prev["rank"]:
+            cand["order"] = prev["order"]  # keep first-seen position: stable output order
+            best[key] = cand
+
+    for cand in sorted(best.values(), key=lambda c: c["order"]):
+        fields, target = cand["fields"], cand["target"]
+        if cand["unexpanded_fallback"]:
             per_run[target]["unexpanded_run"] += 1
         obj = {
             "class": fields["class"],
             "would": fields.get("would", ""),
-            "ts": ts_iso,
-            "raw": raw,
-            "marker_run_id": mrid if isinstance(mrid, str) else None,
-            "in_window": widx == target,
+            "ts": cand["ts"],
+            "raw": cand["raw"],
+            "marker_run_id": cand["mrid"] if isinstance(cand["mrid"], str) else None,
+            "in_window": cand["widx"] == target,
         }
-        if kind == "SPAN-CATCH":
+        if cand["kind"] == "SPAN-CATCH":
             obj["seam"] = fields["seam"]
             per_run[target]["catches"].append(obj)
         else:

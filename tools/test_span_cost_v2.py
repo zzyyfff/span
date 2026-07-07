@@ -342,6 +342,112 @@ def main():
        "identical raw catch emitted in two windows counts in both runs",
        json.dumps([runs10[0]["catch_count"], runs10[1]["catch_count"]]))
 
+    # ---- P0 (cycle-4, v2.2): one emission surfaces ×2..×4 per session — the
+    # echo's command string carries run=$_R unexpanded while its tool_result is
+    # expanded (different raws), plus feedback-file embeds re-inject the text on
+    # write and read-back; (raw,target) dedup counted the twins separately.
+    # Attributed from transcript 21790131-e0ee (run 20260704T100439): every
+    # catch on that row exactly ×2. Dedup is now session-wide on normalized
+    # content, expanded occurrence authoritative.
+    f9_meta_cmd = ('_R="20260704T100439-1-f9f9f9" && echo "[SPAN-META run=$_R '
+                   'version=v0.5.2 effort=high tier=full links=none]"')
+    f9_meta_out = ("[SPAN-META run=20260704T100439-1-f9f9f9 version=v0.5.2 "
+                   "effort=high tier=full links=none]")
+    events11 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m11"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m11"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=A class=stale-count '
+                   'would=README said 41 runs, history says 55]"', 2, tid="tu-c11"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=README said 41 runs, history says 55]", 2, 30, tid="tu-c11"),
+        user_text("done", 6),
+    ]
+    r11 = analyze(events11)[0]
+    ok(r11["catch_count"] == 1,
+       "F9 ×2 pattern (seam=A): unexpanded command twin + expanded result twin = ONE catch",
+       json.dumps(r11["catches"]))
+    ok(r11["catches"][0]["marker_run_id"] == "20260704T100439-1-f9f9f9",
+       "F9 ×2: expanded occurrence authoritative (real run id recorded, not $_R)",
+       json.dumps(r11["catches"]))
+    ok(not any("unexpanded run=" in w for w in r11["warnings"]),
+       "F9 ×2: no unexpanded-run warning when an expanded twin exists",
+       json.dumps(r11["warnings"]))
+
+    # seam=probe twins (the F7/F10 dup pattern — the fix must not be seam-A-only),
+    # plus a near-miss twin pair: same mechanism, same collapse
+    events12 = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m12"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m12"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=probe class=unembedded-defended-claim '
+                   'would=defended row cites no embedded output]"', 2, tid="tu-c12"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=probe "
+                          "class=unembedded-defended-claim "
+                          "would=defended row cites no embedded output]", 2, 30, tid="tu-c12"),
+        bash_event('echo "[SPAN-NEARMISS run=$_R class=stale-relay caught_by=probe '
+                   'would=relayed an inherited claim unmarked]"', 3, tid="tu-n12"),
+        tool_result_event("[SPAN-NEARMISS run=20260704T100439-1-f9f9f9 class=stale-relay "
+                          "caught_by=probe would=relayed an inherited claim unmarked]",
+                          3, 30, tid="tu-n12"),
+        user_text("done", 6),
+    ]
+    r12 = analyze(events12)[0]
+    ok(r12["catch_count"] == 1 and r12["catches"][0]["seam"] == "probe",
+       "seam=probe twins (F7/F10 pattern) collapse to one catch", json.dumps(r12["catches"]))
+    ok(r12["near_miss_count"] == 1 and r12["near_misses"][0]["marker_run_id"]
+       == "20260704T100439-1-f9f9f9",
+       "near-miss twins collapse too, expanded twin authoritative",
+       json.dumps(r12["near_misses"]))
+
+    # preservation property: two GENUINE same-seam same-class catches with
+    # different would= text are NOT the same catch — a (seam,class)-keyed dedup
+    # would lose one (the lossy design the fix explicitly rejects)
+    events13 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m13"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m13"),
+        bash_event("echo '[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                   "would=README run total stale]'", 2, tid="tu-a13"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=README run total stale]", 2, 30, tid="tu-a13"),
+        bash_event("echo '[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                   "would=CHANGELOG assertion count stale]'", 3, tid="tu-b13"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=CHANGELOG assertion count stale]", 3, 30, tid="tu-b13"),
+        user_text("done", 6),
+    ]
+    r13 = analyze(events13)[0]
+    ok(r13["catch_count"] == 2,
+       "two genuine same-class catches with different would= BOTH survive",
+       json.dumps(r13["catches"]))
+    ok({c["would"] for c in r13["catches"]}
+       == {"README run total stale", "CHANGELOG assertion count stale"},
+       "preserved catches keep their distinct would= text", json.dumps(r13["catches"]))
+
+    # full ×4 re-injection: command (unexpanded) + tool_result (expanded) +
+    # heredoc feedback-file embed (write) + read-back of that file = ONE catch
+    events14 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m14"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m14"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=measurement class=x4-echo '
+                   'would=same marker text everywhere]"', 2, tid="tu-c14"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement "
+                          "class=x4-echo would=same marker text everywhere]", 2, 30, tid="tu-c14"),
+        bash_event("cat >> feedback.md <<'EOF'\nmarkers:\n"
+                   "[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement class=x4-echo "
+                   "would=same marker text everywhere]\nEOF", 3, tid="tu-h14"),
+        bash_event("cat feedback.md", 4, tid="tu-r14"),
+        tool_result_event("markers:\n[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement "
+                          "class=x4-echo would=same marker text everywhere]", 4, 30, tid="tu-r14"),
+        user_text("done", 8),
+    ]
+    r14 = analyze(events14)[0]
+    ok(r14["catch_count"] == 1,
+       "×4 re-injection (command + result + embed + read-back) collapses to ONE catch",
+       json.dumps(r14["catches"]))
+
     # ---- v1 rows stay loadable; dedup key unchanged
     v1_row = {"schema_version": 1, "session_id": "s1", "skill": "span-start",
               "started_at": "2026-06-08T21:57:09+00:00"}
