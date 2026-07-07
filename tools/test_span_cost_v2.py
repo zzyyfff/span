@@ -563,25 +563,149 @@ def main():
         ok(rc == 1 and "refusing" in buf.getvalue(), "rebuild with zero runs is refused")
         ok(len([json.loads(x) for x in open(hist2)]) == 3, "refused rebuild leaves file untouched")
 
-    # ---- append_history extraction (module-level; main() delegates): same
-    # blind-key behavior as the old inline block — new keys appended, existing
-    # keys skipped — now pinned via the returned stats
+    # ---- append_history (module-level; main() delegates): new keys appended,
+    # materially identical same-key runs skipped
     with tempfile.TemporaryDirectory() as td:
         hist3 = os.path.join(td, "hist3.jsonl")
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):
             stats = sc.append_history(hist3, [r, r7])
-        ok(stats == {"appended": 2, "refreshed": 0, "skipped": 0},
+        ok(stats == {"appended": 2, "refreshed": 0, "skipped": 0, "refused_downgrade": 0},
            "append_history: fresh file gets both runs", json.dumps(stats))
         ok(len(open(hist3).readlines()) == 2, "append_history: two rows on disk")
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):
             stats = sc.append_history(hist3, [r, r7])
         ok(stats["appended"] == 0 and stats["skipped"] == 2,
-           "append_history: re-append of same keys skips both", json.dumps(stats))
+           "append_history: re-append of identical runs skips both", json.dumps(stats))
         ok(len(open(hist3).readlines()) == 2, "append_history: file unchanged on skip")
         ok("appended 0 new run(s)" in buf.getvalue(),
            "append_history: summary line still printed", buf.getvalue())
+
+    # ---- S2: refresh-aware --append-history (v2.2). A history row is a
+    # snapshot; the transcript keeps growing. Same-key rows refresh on material
+    # diffs (both directions), never downgrade complete→truncated, skip on
+    # material identity; one backup per invocation.
+    def hrow(sid="s-live", started="2026-07-03T08:24:00+00:00", truncated=False,
+             catches=0, nm=0, wall=1800.0, unattended=1500.0, out_tokens=40000,
+             link="r-sender", warnings=(), **extra):
+        row = {
+            "schema_version": 2, "session_id": sid, "skill": "span-start",
+            "started_at": started, "wall_clock_s": wall, "unattended_s": unattended,
+            "catch_count": catches, "near_miss_count": nm,
+            "tokens": {"output": out_tokens, "input_uncached": 100,
+                       "cache_creation": 0, "cache_read": 0, "api_calls": 30},
+            "run_id": f"r-{sid}", "link_run_id": link, "effort": "high",
+            "tier": "full",
+            "warnings": list(warnings) + ([sc.TRUNCATION_WARNING] if truncated else []),
+        }
+        row.update(extra)
+        return row
+
+    def refresh(hist_rows, incoming):
+        with tempfile.TemporaryDirectory() as td:
+            hist = os.path.join(td, "h.jsonl")
+            with open(hist, "w") as f:
+                for row in hist_rows:
+                    f.write(json.dumps(row) + "\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                stats = sc.append_history(hist, incoming)
+            rows = [json.loads(x) for x in open(hist)]
+            backups = [n for n in os.listdir(td) if ".bak-" in n]
+            return stats, rows, backups, buf.getvalue()
+
+    # spec test 1: truncated→complete replacement (the 2026-07-06 mid-flight
+    # capture: 2.4min/0 catches appended live; true row 30.2min/6 catches)
+    stats, rows, backups, err = refresh(
+        [hrow(truncated=True, wall=144.0, unattended=144.0, catches=0)],
+        [hrow(truncated=False, wall=1812.0, unattended=1512.0, catches=6)])
+    ok(stats["refreshed"] == 1 and stats["appended"] == 0,
+       "S2: truncated→complete refreshes the stored row", json.dumps(stats))
+    ok(len(rows) == 1 and rows[0]["catch_count"] == 6
+       and not sc.is_truncated(rows[0]),
+       "S2: completed row replaced the mid-flight capture", json.dumps(rows[0]["warnings"]))
+    ok(len(backups) == 1, "S2: refresh took exactly one backup", json.dumps(backups))
+    ok("refreshed span-start s-live" in err and "truncated True→False" in err,
+       "S2: what was refreshed is printed", err)
+
+    # spec test 2: count growth with no truncation involved (the armed 07-03
+    # receive row: appended catch_count 0, session later emitted the catch)
+    stats, rows, _, err = refresh([hrow(catches=0)], [hrow(catches=1)])
+    ok(stats["refreshed"] == 1 and rows[0]["catch_count"] == 1,
+       "S2: post-append marker growth refreshes (no truncation flag involved)",
+       json.dumps(stats))
+    ok("catch_count 0→1" in err, "S2: count growth named in the refresh line", err)
+
+    # spec test 3: complete→truncated NEVER downgrades, even with other diffs
+    stats, rows, backups, err = refresh(
+        [hrow(catches=6, wall=1812.0)],
+        [hrow(truncated=True, catches=0, wall=144.0, unattended=100.0)])
+    ok(stats["refused_downgrade"] == 1 and stats["refreshed"] == 0,
+       "S2: complete→truncated refused (never-downgrade, truncation-scoped)",
+       json.dumps(stats))
+    ok(rows[0]["catch_count"] == 6 and not backups,
+       "S2: refusal leaves the file untouched, no backup burned", json.dumps(rows[0]))
+    ok("never-downgrade" in err, "S2: refusal reason printed", err)
+
+    # judge-required direction test: counts refresh DOWNWARD too — a stored
+    # 2.1 row with doubled catches vs a fresh 2.2 parse with the lower true
+    # count (never-downgrade must NOT block legitimate count shrink)
+    stats, rows, _, err = refresh([hrow(catches=2)], [hrow(catches=1)])
+    ok(stats["refreshed"] == 1 and rows[0]["catch_count"] == 1,
+       "S2: doubled-catch 2.1 row refreshes DOWN to the true 2.2 count",
+       json.dumps(stats))
+
+    # spec test 4: materially identical rows untouched — S8's warning
+    # rewording and additive fields must NOT trigger refresh
+    stats, rows, backups, _ = refresh(
+        [hrow(warnings=["7 event(s) in window had no usable timestamp"])],
+        [hrow(warnings=["reworded warning text entirely"], untimed_events=7,
+              untimed_by_type={"file-history-snapshot": 7})])
+    ok(stats == {"appended": 0, "refreshed": 0, "skipped": 1, "refused_downgrade": 0},
+       "S2: warning rewording + additive fields alone do not refresh", json.dumps(stats))
+    ok("untimed_events" not in json.dumps(rows[0]) and not backups,
+       "S2: materially identical incoming row leaves the stored row byte-true")
+
+    # spec test 5: unrelated keys untouched by a refresh invocation
+    bystander = hrow(sid="s-other", started="2026-07-01T10:00:00+00:00", catches=3)
+    stats, rows, _, _ = refresh(
+        [bystander, hrow(catches=0)],
+        [hrow(catches=1), hrow(sid="s-new", started="2026-07-07T09:00:00+00:00")])
+    ok(stats["refreshed"] == 1 and stats["appended"] == 1, "S2: mixed refresh+append stats",
+       json.dumps(stats))
+    by_sid = {x["session_id"]: x for x in rows}
+    ok(by_sid["s-other"] == bystander, "S2: unrelated key carried byte-identical")
+    ok(by_sid["s-live"]["catch_count"] == 1 and "s-new" in by_sid,
+       "S2: refresh lands in place, new key appended at end", json.dumps(sorted(by_sid)))
+
+    # judge-required identity-field test: the F7 prefer-later-META fix must
+    # reach stored rows via append — links=PENDING → real id, all else equal
+    stats, rows, _, err = refresh([hrow(link="PENDING")], [hrow(link="r-sender9")])
+    ok(stats["refreshed"] == 1 and rows[0]["link_run_id"] == "r-sender9",
+       "S2: identity fields are material — links=PENDING row refreshes to real id",
+       json.dumps(stats))
+    ok("link_run_id" in err, "S2: identity refresh named in the refresh line", err)
+
+    # ---- F7 (parsing side): a later META with a real links= beats an earlier
+    # links=PENDING (PENDING passes the template test; first-wins kept it)
+    events15 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=PENDING]'",
+                   1, tid="tu-m15a"),
+        tool_result_event("[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=PENDING]",
+                          1, 30, tid="tu-m15a"),
+        bash_event("echo '[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=r-real-sender]'",
+                   2, tid="tu-m15b"),
+        tool_result_event("[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=r-real-sender]",
+                          2, 30, tid="tu-m15b"),
+        user_text("done", 5),
+    ]
+    r15 = analyze(events15)[0]
+    ok(r15["link_run_id"] == "r-real-sender",
+       "F7: later most-complete META (real links=) beats earlier links=PENDING",
+       repr(r15["link_run_id"]))
+    ok(r15["run_id"] == "r-f7", "F7: identity fields otherwise unchanged", repr(r15["run_id"]))
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
