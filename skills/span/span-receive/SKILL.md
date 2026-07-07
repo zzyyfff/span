@@ -328,6 +328,13 @@ project details); only sanitized distillations reach the shipped files via PR.
   path>)` — never on an unevidenced reason string. Skips cluster exactly when sessions
   are busiest, which is how coverage holes hide; an unevidenced skip is the lazy path
   this rule closes.
+- **Marker-emission completeness:** Every dispositioned audit or measurement finding
+  gets its own `[SPAN-CATCH …]` marker emitted at disposition time — or an explicit
+  one-line no-marker rationale in the feedback file. `caught_by=` reflects what
+  actually caught it per the account itself, never a default. A dispositioned finding
+  with no marker is lost telemetry: observed spreads like 8 findings applied vs 6
+  markers emitted are how the census undercounts, and a defaulted `caught_by=` was
+  observed contradicting its own file's prose account.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after — measurement results and dispositions, corrections, post-debrief events.
