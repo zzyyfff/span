@@ -80,6 +80,13 @@ Schema v2 — additive-only policy:
 - v2.1 adds two keys to each catch/near-miss object (additive): marker_run_id
   (the run= value the marker itself carried, or null) and in_window (whether
   the marker's event lies inside the cost window of the run it attributed to).
+- v2.2 adds two row fields (additive; schema_version stays 2):
+  untimed_events (count of window events with no usable timestamp) and
+  untimed_by_type (the same count keyed by event type). The per-run untimed
+  warning fires only when a type OUTSIDE the NON_TEMPORAL_TYPES allowlist
+  appears; known-safe harness metadata is summarized once per scan in text
+  output instead (it warned on ~every run, training readers to skip
+  warnings). Identity-loss warnings are unchanged and stay per-run.
 
 Marker grammar (v2; the 0.5.x skills emit these as standalone Bash echo
 commands inside the run window — the harness timestamps them):
@@ -164,6 +171,14 @@ DEFAULT_HISTORY = "~/.claude/span-measurements/history.jsonl"
 # the --append-history never-downgrade rule key on this string — do NOT reword
 # it (stored rows and feedback files quote it verbatim).
 TRUNCATION_WARNING = "run window truncated at end-of-transcript"
+
+# S8 (v2.2): harness metadata event types that structurally carry no
+# timestamp. These four were 100% of the untimed-event volume across the
+# 142-row 2026-07-06 census, with zero effect on timing math (2026-07-02
+# release investigation; cycle4-prep-brief §7). Untimed events of any OTHER
+# type still warn loudly per run — that is the real signal; allowlisted ones
+# are summarized once per scan instead of warned 142 times.
+NON_TEMPORAL_TYPES = {"custom-title", "mode", "last-prompt", "file-history-snapshot"}
 
 CMD_RE = re.compile(r"<command-name>/?(span-start|span-receive)</command-name>")
 # v2 markers (grammar in module docstring); body runs to the closing bracket
@@ -663,7 +678,14 @@ def find_runs(events, bad_ids):
 def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, bad_ids):
     window = events[start:end]
     timed = [(t, ev) for ev in window if (t := parse_ts(ev)) is not None]
-    untimed = len(window) - len(timed)
+    # S8 (v2.2): count untimed events by type — a missing type is "?" so it
+    # can never silently pass the NON_TEMPORAL_TYPES allowlist below
+    untimed_by_type = Counter(
+        ev.get("type") if isinstance(ev.get("type"), str) else "?"
+        for ev in window
+        if parse_ts(ev) is None
+    )
+    untimed = sum(untimed_by_type.values())
     # transcript file order is write order, not event-time order (attachment and
     # queue events are stamped early, written late — inversions up to ~30s observed);
     # sort by timestamp for all timing math
@@ -748,8 +770,15 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
             f"unattended time (gap >{int(suspect_gap // 60)}m not ending at a human prompt "
             f"— likely a session left open, not agent work)"
         )
-    if untimed:
-        warnings.append(f"{untimed} event(s) in window had no usable timestamp")
+    loud_untimed = sorted(t for t in untimed_by_type if t not in NON_TEMPORAL_TYPES)
+    if loud_untimed:
+        # only non-allowlisted types warn per run (S8) — these are NOT known-safe
+        # harness metadata and could distort timing; allowlisted ones are counted
+        # in the row fields and summarized once per scan in text output
+        warnings.append(
+            f"{untimed} event(s) in window had no usable timestamp, including "
+            f"non-allowlisted type(s): {', '.join(loud_untimed)} — inspect this transcript"
+        )
     if file_order_inversions > len(timed) // 4:
         warnings.append(
             f"unusually many file-order/time-order inversions ({file_order_inversions}) — "
@@ -781,6 +810,9 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
         "unattended_s": round(max(wall - user_idle - suspect, 0.0), 1),
         "idle_threshold_s": idle_threshold,
         "events_in_window": len(window),
+        # v2.2 additive fields (S8) — untimed-event census for this window
+        "untimed_events": untimed,
+        "untimed_by_type": dict(untimed_by_type),
         "tool_calls_total": sum(tools.values()),
         "tool_calls": dict(tools.most_common()),
         "tokens": tokens,
@@ -867,6 +899,30 @@ def render(run):
     for w in run["warnings"]:
         lines.append(f"  ⚠ {w}")
     return "\n".join(lines)
+
+
+def untimed_summary_line(runs):
+    """One scan-level line summarizing ALLOWLISTED untimed events across runs
+    (S8), or None when there are none. Non-allowlisted untimed types are not
+    summarized here — they already warned loudly on their own run — and
+    identity-loss warnings are untouched by this demotion."""
+    total = Counter()
+    n_runs = 0
+    for run in runs:
+        by_type = run.get("untimed_by_type")
+        if not isinstance(by_type, dict):
+            continue
+        allowed = {t: c for t, c in by_type.items() if t in NON_TEMPORAL_TYPES}
+        if allowed:
+            n_runs += 1
+            total.update(allowed)
+    if not total:
+        return None
+    parts = ", ".join(f"{t}×{c}" for t, c in total.most_common())
+    return (
+        f"{sum(total.values())} untimed event(s) across {n_runs} run(s) were "
+        f"non-temporal harness metadata ({parts}) — no effect on timing math"
+    )
 
 
 def scan_dir(root):
@@ -1278,6 +1334,9 @@ def main(argv=None):
             f"{len(runs)} span run(s) in {parsed - empty} of {parsed} readable "
             f"transcript(s); {empty} had no span runs."
         )
+        summary = untimed_summary_line(runs)
+        if summary:
+            print(summary)
 
     if args.append_history and runs:
         append_history(args.append_history, runs)

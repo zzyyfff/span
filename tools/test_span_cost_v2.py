@@ -707,6 +707,59 @@ def main():
        repr(r15["link_run_id"]))
     ok(r15["run_id"] == "r-f7", "F7: identity fields otherwise unchanged", repr(r15["run_id"]))
 
+    # ---- S8: untimed-event triage (v2.2). Known non-temporal harness metadata
+    # is counted in additive row fields and summarized once per scan; only
+    # untimed events of NON-allowlisted types warn per run.
+    events16 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo hi", 1, tid="tu-s16"),
+        {"type": "custom-title", "customTitle": "cycle-4 build"},
+        {"type": "file-history-snapshot"},
+        {"type": "file-history-snapshot"},
+        {"type": "mode"},
+        {"type": "last-prompt"},
+        user_text("done", 5),
+    ]
+    r16 = analyze(events16)[0]
+    ok(r16["untimed_events"] == 5 and r16["untimed_by_type"]
+       == {"custom-title": 1, "file-history-snapshot": 2, "mode": 1, "last-prompt": 1},
+       "S8: untimed events counted per type in additive row fields",
+       json.dumps(r16["untimed_by_type"]))
+    ok(r16["schema_version"] == 2, "S8: schema_version stays 2 (fields are additive)")
+    ok(not any("no usable timestamp" in w for w in r16["warnings"]),
+       "S8: allowlisted-only untimed events raise NO per-run warning",
+       json.dumps(r16["warnings"]))
+
+    # MERGE CONDITION (judge 1): an untimed event of a type OUTSIDE the
+    # allowlist must still warn loudly per run — unknown types fail loud.
+    # A typeless event counts as '?' and can never pass the allowlist.
+    events17 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo hi", 1, tid="tu-s17"),
+        {"type": "file-history-snapshot"},
+        {"type": "user",
+         "message": {"content": [{"type": "tool_result", "tool_use_id": "tu-s17",
+                                  "content": "hi"}]}},
+        {"unstamped": "and typeless"},
+        user_text("done", 5),
+    ]
+    r17 = analyze(events17)[0]
+    ok(any("no usable timestamp" in w and "non-allowlisted type(s): ?, user" in w
+           for w in r17["warnings"]),
+       "S8 merge condition: non-allowlisted untimed types warn LOUDLY per run",
+       json.dumps(r17["warnings"]))
+    ok(r17["untimed_events"] == 3 and r17["untimed_by_type"].get("?") == 1,
+       "S8: loud row still counts every untimed event, typeless as '?'",
+       json.dumps(r17["untimed_by_type"]))
+
+    # scan-level summary: aggregates the ALLOWLISTED untimed counts only
+    line = sc.untimed_summary_line([r16, r17, r2])
+    ok(line is not None and line.startswith("6 untimed event(s) across 2 run(s)")
+       and "file-history-snapshot×3" in line,
+       "S8: one summary line per scan over allowlisted untimed events", repr(line))
+    ok(sc.untimed_summary_line([r2]) is None,
+       "S8: no allowlisted untimed events → no summary line")
+
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
 
