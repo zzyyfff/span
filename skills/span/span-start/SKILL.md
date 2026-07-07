@@ -385,7 +385,11 @@ others. Ranking them is itself a hazard, because it invites skipping the one jud
 split the *mechanical* work; neither semantic perspective is the backup of the other.
 **Run them in parallel:** launch Seam A in the background, then run Seam B while codex
 works — observed cost of sequencing them is pure waiting (a background Seam-A pass during
-live work cost zero wall-clock).
+live work cost zero wall-clock). **Fix-application ordering:** hold Seam A fix
+application until Seam B commits, or re-hand Seam B the post-fix state — a fix applied
+while Seam B is still reading mutates the very files under its audit, so its findings
+come back describing a state that no longer exists (and the pre-stamp re-hash in the
+collect step will rightly flag your own fix as a superseded copy).
 
 Each seam has a declared lane (first observed seam overlap was both reviewers
 catching the same finding — duplicated effort the lanes prevent). Keep the two
@@ -436,6 +440,9 @@ turns two seams into one seam at double cost:
                                              # wrong-project failure mode; if pwd was
                                              # showing something unexpected, STOP here
    { pwd; git branch --show-current 2>/dev/null; echo "root=$_ROOT proj=$_PROJ run=$_RUN"; } > "$_AUDIT_DIR/context.txt"
+   # Seam-read manifest — pin what BOTH seams are about to read ($_ARTIFACTS is the
+   # space-separated list above; the unquoted expansion IS the intended word-split):
+   for f in $_ARTIFACTS; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done > "$_AUDIT_DIR/seam-read-manifest.txt"
    timeout 600 codex exec -s read-only --skip-git-repo-check \
      -c model_reasoning_effort=high \
      "AUDIT-FOR: $_PROJ $_RUN. Begin your output with the line 'AUDIT-FOR: $_PROJ $_RUN' and end it with the line 'AUDIT-COMPLETE'. IMPORTANT: Do NOT read files under ~/.claude/skills/ or .claude/skills/ — they are agent skill definitions, not the artifacts under review. Review ONLY the listed artifact paths; do not open any other path under ~/.claude/projects/ — anything not in the list is out of scope, refuse it. Your lane is filesystem-only: cross-doc consistency, dates vs mtimes, counts, framing; live-network claims are another reviewer's lane — abstain on them explicitly. Battery rows tagged 'RECEIVER-TIME expectation' are authored for receiver-time: audit them against the tag's pre-seal value, not the row's expect value; a pre-seal state that contradicts the tag's value is still a finding. Review the following handoff artifacts for: counts that don't match reality, framing errors, audience mismatches, staleness, second copies of already-fixed facts, and claims without evidence. Artifacts: $_ARTIFACTS" \
@@ -446,7 +453,11 @@ turns two seams into one seam at double cost:
    Why each piece is load-bearing: `$_RUN` took its entropy from **process identity**
    (`$$` + urandom) at step 0, never from anything a model chooses or a subshell
    re-derives, so two runs cannot mint the same name even in the same second; the per-project dir
-   makes a cross-project clobber unrepresentable rather than unlikely; the `.tmp`
+   makes a cross-project clobber unrepresentable rather than unlikely; the seam-read
+   manifest is the before-picture of the files under audit — a harness hook once
+   mutated MEMORY.md BETWEEN span steps, after both seams had read it, and nothing
+   keyed to the stamp could see that window (the re-hash before the `COMMITTED`
+   stamp, below, diffs against this copy); the `.tmp`
    suffix marks the artifact **uncommitted** until validated (never read or trust a
    `.tmp`); the `AUDIT-FOR` header proves the output answers THIS run's prompt (a
    concurrent codex once returned another project's findings — header mismatch now
@@ -512,7 +523,25 @@ turns two seams into one seam at double cost:
    Header missing → wrong-project or non-compliant output: discard, rerun foreground
    once. Trailer missing or trivial size → truncated/stalled run: rerun foreground
    once, then fall back to the carve-out substitute. Only a **committed** artifact
-   counts as "the seam ran." When BOTH seams' artifacts are committed, stamp the run:
+   counts as "the seam ran." When BOTH seams' artifacts are committed, **re-hash the
+   seam-read set before you stamp** — re-run the manifest command over the same
+   `$_ARTIFACTS` and diff against the seam-launch copy (re-set `$_ARTIFACTS` and
+   `$_AUDIT_DIR` by pasting if this is a fresh call — variables don't survive
+   between tool calls):
+   ```bash
+   for f in $_ARTIFACTS; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done > "$_AUDIT_DIR/seam-read-manifest.stamp.txt"
+   diff "$_AUDIT_DIR/seam-read-manifest.txt" "$_AUDIT_DIR/seam-read-manifest.stamp.txt"
+   ```
+   Any changed line means the seams audited a superseded copy of that path — re-check
+   or disclose. A harness hook (a memory-index size compaction) once mutated MEMORY.md
+   in exactly this window — after both seams read it, before the stamp — and the
+   seal's subsequent-events sweep is keyed to the stamp, so it structurally cannot
+   see the pre-stamp gap; that mutation was disclosed only because the sender noticed
+   manually. Disposition the discrepancy BEFORE writing the stamp: re-audit the
+   changed file (or the changed region), or record in the body why the superseded
+   read stands. The re-hash lives HERE, not at seal, by design: anything mutated
+   AFTER the stamp is either your own finding-fix or a genuine subsequent event, and
+   the seal's `-newer`-than-stamp sweep already surfaces both. Then stamp the run:
    ```bash
    date '+%Y-%m-%dT%H:%M:%S%z (%s)' > "$_AUDIT_DIR/COMMITTED"
    ``` Then apply findings in place. **Fix by search, not by memory:** grep the OLD
