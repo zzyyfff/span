@@ -17,11 +17,11 @@
   deferral recorded. The addendum stub is marked `pending measurement` while a pass
   is in flight or queued. Pre-seal passes were observed emitting true-at-launch
   false findings.
-- **S4 — reference-by-content rule (span-start step 1.7 + What-NOT-to-do).**
+- **S4 — reference-by-content rule (span-start body-writing guidance + What-NOT-to-do).**
   Internal and cross-store references name the thing and carry a grep-anchor —
   never a position, ordinal, line-number pin, or bare unresolvable slug; a
   positional reference is a staleness class created at write time.
-- **S5 — five battery/body authoring patterns (span-start step 1.7):** functional
+- **S5 — five battery/body authoring patterns (span-start battery design rules):** functional
   battery rows (first observed 2026-07-03 on Opus 4.8); state-dependent expected
   values with the drift-direction caveat; PENDING as a fixed sequence, not a menu;
   rows name their checkout + pre-merge numbers re-measured post-merge; the
@@ -46,7 +46,7 @@
   word-for-word twin of the span-receive line: durations/deltas in durable files
   are computed from two instrument-quoted transcript timestamps, or omitted —
   never estimated from feel.
-- **N9 (sender) — destructive-action precheck block (span-start step 1.8).** A body
+- **N9 (sender) — destructive-action precheck block (span-start body-writing guidance).** A body
   carrying a pending delete/purge/rollback/overwrite must state the gating
   caps/limits with numbers, deadline coupling vs decoupling, and the verification
   method at the granularity the decision needs (founding: a SEV1

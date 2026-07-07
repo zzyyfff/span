@@ -792,17 +792,27 @@ after-the-fact update.)
       closed, under a short timeout:
       ```bash
       _BODY="<absolute path to the handoff body>"   # paste it — shells don't persist
-      grep -c 'FIXITY-COMMAND' "$_BODY"    # must print 1 — 0 or 2+ BLOCKS the seal
-      grep -c 'FIXITY-EXPECTED' "$_BODY"   # must print 1 — same rule
-      awk '/FIXITY-COMMAND/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
-      timeout 60 sh "$_AUDIT_DIR/fixity-selftest.sh" </dev/null \
-        > "$_AUDIT_DIR/fixity-selftest.out" 2> "$_AUDIT_DIR/fixity-selftest.err"
-      awk '/FIXITY-EXPECTED/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" \
-        | diff - "$_AUDIT_DIR/fixity-selftest.out" \
-        && [ ! -s "$_AUDIT_DIR/fixity-selftest.err" ] \
-        && echo "FIXITY-SELF-TEST: PASS" \
-        || echo "FIXITY-SELF-TEST: FAIL — seal BLOCKED"
+      _CN=$(grep -c '^FIXITY-COMMAND' "$_BODY"); _EN=$(grep -c '^FIXITY-EXPECTED' "$_BODY")
+      awk '/^FIXITY-COMMAND/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
+      awk '/^FIXITY-EXPECTED/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-expected.txt"
+      if [ "$_CN" != "1" ] || [ "$_EN" != "1" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — need exactly one FIXITY-COMMAND and one FIXITY-EXPECTED, found $_CN/$_EN — seal BLOCKED"
+      elif [ ! -s "$_AUDIT_DIR/fixity-selftest.sh" ] || [ ! -s "$_AUDIT_DIR/fixity-expected.txt" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — extracted an empty block (fence drift?) — seal BLOCKED"
+      elif ! timeout 60 sh "$_AUDIT_DIR/fixity-selftest.sh" </dev/null \
+             > "$_AUDIT_DIR/fixity-selftest.out" 2> "$_AUDIT_DIR/fixity-selftest.err"; then
+        echo "FIXITY-SELF-TEST: FAIL — command exited non-zero or timed out — seal BLOCKED"
+      elif [ -s "$_AUDIT_DIR/fixity-selftest.err" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — non-empty stderr — seal BLOCKED"
+      elif ! diff "$_AUDIT_DIR/fixity-expected.txt" "$_AUDIT_DIR/fixity-selftest.out"; then
+        echo "FIXITY-SELF-TEST: FAIL — output differs from FIXITY-EXPECTED — seal BLOCKED"
+      else
+        echo "FIXITY-SELF-TEST: PASS"
+      fi
       ```
+      Every branch of that chain gates the PASS line — the guard counts, the
+      empty-extraction check, the exit status (a timeout is a failure), stderr,
+      and the diff; nothing reaches PASS by printing plausible lines.
       ANY stdout diff or non-empty stderr BLOCKS the seal and is triaged:
       transcription rot is the observed class, but a referenced file changing or
       disappearing, or a stale FIXITY-EXPECTED, produce the same signal — fix the
@@ -828,7 +838,8 @@ after-the-fact update.)
         item's artifact list names? The world's ambient changes are the receiver's
         battery's job; your own are yours.
       Each hit is filled, corrected, or converted to an explicit
-      deferral-with-trigger before 1b.
+      deferral-with-trigger before the "Mark step 5 complete" write (item b
+      below) releases the Stop gate.
    a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
       the audits committed is unaudited:
       ```bash
@@ -894,4 +905,4 @@ line at 1c is the message the user must be able to act on safely without reading
   shell appends time values (see the instrument-time rule above step 0).
 - Do not reference by position in a durable store — "rows 5–6", "the third bullet",
   a bare line number or an unresolvable slug: name the target and give it a
-  grep-anchor (step 1.7).
+  grep-anchor (the reference-by-content rule in the body-writing guidance).
