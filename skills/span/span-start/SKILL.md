@@ -752,10 +752,48 @@ after-the-fact update.)
       First `FIXITY-COMMAND` (the runnable line with real absolute paths — the
       receiver reruns it verbatim), then `FIXITY-EXPECTED` (its output now):
       ```bash
-      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done
+      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | awk '{print $1}') path=$f"; done
       ```
+      (`awk '{print $1}'` where `tr -d ' '` used to be: the quoted-space argument is
+      the twice-observed transcription-rot point — prefer command text with no
+      quoted argument to lose. And append the blocks to the body with a quoted
+      heredoc — `cat >> <body> <<'EOF' … EOF` — not an `echo` chain: heredoc text
+      lands byte-for-byte, which is the property a4b tests.)
       A receiver-side mismatch means the artifact moved after seal — post-seal drift
       made noticeable instead of silent.
+   a4b. **Fixity self-test — prove the manifest is rerunnable FROM THE BODY TEXT**
+      (seconds; fail closed). The property under test is "rerunnable from the body
+      text," not "ran once in my shell" — the embedded copy is what rots (observed:
+      a sealed body's fixity command had lost the quoted-space argument of
+      `tr -d ' '` in transcription; the receiver's verbatim rerun errored on every
+      file while FIXITY-EXPECTED sat populated from a correct run at authoring
+      time). Extract the FIXITY-COMMAND fenced block from the body file AS
+      WRITTEN — never retype or silently "fix" it in flight — run it, and diff what
+      it prints against the body's FIXITY-EXPECTED block. Guards, all fail-closed:
+      the body must contain exactly ONE FIXITY-COMMAND and ONE FIXITY-EXPECTED
+      block — zero or multiple is itself a seal-blocking finding (which copy would
+      the receiver rerun?); the extracted text runs non-interactively, stdin
+      closed, under a short timeout:
+      ```bash
+      _BODY="<absolute path to the handoff body>"   # paste it — shells don't persist
+      grep -c 'FIXITY-COMMAND' "$_BODY"    # must print 1 — 0 or 2+ BLOCKS the seal
+      grep -c 'FIXITY-EXPECTED' "$_BODY"   # must print 1 — same rule
+      awk '/FIXITY-COMMAND/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
+      timeout 60 sh "$_AUDIT_DIR/fixity-selftest.sh" </dev/null \
+        > "$_AUDIT_DIR/fixity-selftest.out" 2> "$_AUDIT_DIR/fixity-selftest.err"
+      awk '/FIXITY-EXPECTED/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" \
+        | diff - "$_AUDIT_DIR/fixity-selftest.out" \
+        && [ ! -s "$_AUDIT_DIR/fixity-selftest.err" ] \
+        && echo "FIXITY-SELF-TEST: PASS" \
+        || echo "FIXITY-SELF-TEST: FAIL — seal BLOCKED"
+      ```
+      ANY stdout diff or non-empty stderr BLOCKS the seal and is triaged:
+      transcription rot is the observed class, but a referenced file changing or
+      disappearing, or a stale FIXITY-EXPECTED, produce the same signal — fix the
+      body (or the manifest) and re-test before sealing. Body fixes from this test
+      land BEFORE a5, preserving manifest-first / sweep-last. The manifest command
+      shape is read-only by construction (`shasum`/`wc` over absolute paths); do
+      NOT generalize this self-test to executing any other body block.
    a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
       the audits committed is unaudited:
       ```bash
@@ -765,8 +803,8 @@ after-the-fact update.)
       that one is expected; anything ELSE is the finding: re-check it (and its
       battery row) or say in the body why it's fine. Audit-fix commits staling the
       just-written battery is a known loop — this sweep is its backstop. Order is
-      load-bearing: manifest first, sweep last, so no body mutation happens after
-      the sweep that claims to be the backstop.
+      load-bearing: manifest first, self-test next, sweep last, so no body mutation
+      happens after the sweep that claims to be the backstop.
    a6. **Turnover-timing warn (not a block):** if the tree holds uncommitted changes
       or the ledger has in-flight items, say so in the seal line — "sealed, with N
       uncommitted files / M in-flight items the receiver inherits mid-evolution" — a
