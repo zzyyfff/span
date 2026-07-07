@@ -45,9 +45,11 @@ Measurement semantics (stated, not implied):
   its transcript keeps growing. New keys (session id + skill + start time)
   append; a same-key row materially identical to the fresh parse is skipped
   (warning REWORDING alone never refreshes — the compare reads material
-  fields only: truncation status, catch/near-miss counts, wall/unattended
-  seconds, token totals, and the marker-derived identity fields run_id /
-  link_run_id / effort / tier); a same-key row that DIFFERS on a material
+  fields only: truncation status, catch/near-miss counts AND their full
+  payloads, wall/unattended seconds, token totals, and the marker-derived
+  identity fields run_id / span_version / link_run_id / effort / tier /
+  span_meta_raw — so a parser upgrade that corrects payloads self-heals
+  stored rows); a same-key row that DIFFERS on a material
   field is REFRESHED in place, in BOTH directions — counts can shrink under
   a corrected parser, not just grow — after a once-per-invocation backup of
   the file (same mechanism as --rebuild-history), printing what changed.
@@ -985,17 +987,40 @@ def is_truncated(row):
 # these are the fields trend analysis actually reads. Identity fields are
 # included so parser-side META fixes (e.g. links=PENDING → real id, the F7
 # most-complete rule) reach stored rows via append, not only via
-# --rebuild-history.
+# --rebuild-history; span_version is one of them (finding 2).
 MATERIAL_NUMERIC_FIELDS = ("catch_count", "near_miss_count", "wall_clock_s", "unattended_s")
 MATERIAL_TOKEN_FIELDS = ("output", "input_uncached", "cache_creation", "cache_read", "api_calls")
-MATERIAL_IDENTITY_FIELDS = ("run_id", "link_run_id", "effort", "tier")
+MATERIAL_IDENTITY_FIELDS = ("run_id", "span_version", "link_run_id", "effort", "tier")
+
+
+def _payload_digest(row, field):
+    """Order-preserving canonical serialization of a row's catches or
+    near_misses list — the FULL content of every object (class, would,
+    seam/caught_by, marker_run_id, in_window, ts, raw), not just its length.
+    material_diff compares these so a parser upgrade that corrects catch
+    payloads (a recovered marker_run_id, a healed raw) with UNCHANGED counts is
+    still seen as material and refreshes the stored row."""
+    items = row.get(field)
+    if not isinstance(items, list):
+        items = []
+    return json.dumps(
+        [x for x in items if isinstance(x, dict)], sort_keys=True, default=str
+    )
 
 
 def material_diff(stored, incoming):
     """List of 'field old→new' strings where two same-key rows differ
     MATERIALLY. Empty = materially identical (append skips the incoming row).
     Missing numeric fields compare as 0 (additive-schema rule: v1 rows lack
-    the v2 counts); identity fields compare as-is (None ≠ a recovered id)."""
+    the v2 counts); identity fields compare as-is (None ≠ a recovered id).
+
+    Beyond counts, this also compares span_version, span_meta_raw, and the FULL
+    payloads of the catches / near_misses lists (finding 2). A parser upgrade
+    that corrects catch payloads or a row's META raw — same counts, better data
+    — is therefore material, so stored rows SELF-HEAL on the next append-scan
+    rather than only via --rebuild-history. Refresh runs in both directions;
+    the sole never-downgrade rule stays STRICTLY truncation-scoped (enforced in
+    append_history, not here)."""
     diffs = []
     if is_truncated(stored) != is_truncated(incoming):
         diffs.append(f"truncated {is_truncated(stored)}→{is_truncated(incoming)}")
@@ -1013,6 +1038,13 @@ def material_diff(stored, incoming):
         a, b = stored.get(f), incoming.get(f)
         if a != b:
             diffs.append(f"{f} {a!r}→{b!r}")
+    if stored.get("span_meta_raw") != incoming.get("span_meta_raw"):
+        diffs.append(
+            f"span_meta_raw {stored.get('span_meta_raw')!r}→{incoming.get('span_meta_raw')!r}"
+        )
+    for f in ("catches", "near_misses"):
+        if _payload_digest(stored, f) != _payload_digest(incoming, f):
+            diffs.append(f"{f} payload changed")
     return diffs
 
 

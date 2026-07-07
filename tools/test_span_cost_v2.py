@@ -687,6 +687,42 @@ def main():
        json.dumps(stats))
     ok("link_run_id" in err, "S2: identity refresh named in the refresh line", err)
 
+    # ---- finding 2 (codex): material_diff sees catch/near-miss PAYLOAD changes
+    # and span_version / span_meta_raw, not just counts — a parser upgrade that
+    # heals a stored row's marker_run_id ($_R → real id) with an UNCHANGED count
+    # must self-heal the row on the next append-scan.
+    def with_catches(catch_objs, **kw):
+        row = hrow(catches=len(catch_objs), **kw)
+        row["catches"] = catch_objs
+        return row
+
+    catch_stale = [{"seam": "A", "class": "stale-count", "would": "x",
+                    "marker_run_id": "$_R", "in_window": True, "ts": None, "raw": "[…$_R…]"}]
+    catch_fixed = [{"seam": "A", "class": "stale-count", "would": "x",
+                    "marker_run_id": "r1", "in_window": True, "ts": None, "raw": "[…r1…]"}]
+    stats, rows, backups, err = refresh([with_catches(catch_stale)],
+                                        [with_catches(catch_fixed)])
+    ok(stats["refreshed"] == 1 and rows[0]["catches"][0]["marker_run_id"] == "r1",
+       "finding 2: catch payload change (marker_run_id $_R→r1) refreshes despite equal count",
+       json.dumps(stats))
+    ok("catches payload changed" in err,
+       "finding 2: payload change named in the refresh line", err)
+    # identical payloads (same count, same content) still skip — no backup burned
+    stats, rows, backups, _ = refresh([with_catches(catch_fixed)],
+                                      [with_catches(catch_fixed)])
+    ok(stats == {"appended": 0, "refreshed": 0, "skipped": 1, "refused_downgrade": 0}
+       and not backups,
+       "finding 2: identical catch payloads still skip", json.dumps(stats))
+    # span_version alone is material (added to MATERIAL_IDENTITY_FIELDS)
+    stats, _, _, err = refresh([hrow(span_version="v0.5.1")], [hrow(span_version="v0.5.2")])
+    ok(stats["refreshed"] == 1 and "span_version" in err,
+       "finding 2: span_version change is material", err)
+    # span_meta_raw alone is material
+    stats, _, _, err = refresh([hrow(span_meta_raw="[SPAN-META run=r …old]")],
+                               [hrow(span_meta_raw="[SPAN-META run=r …new]")])
+    ok(stats["refreshed"] == 1 and "span_meta_raw" in err,
+       "finding 2: span_meta_raw change is material", err)
+
     # ---- F7 (parsing side): a later META with a real links= beats an earlier
     # links=PENDING (PENDING passes the template test; first-wins kept it)
     events15 = [
