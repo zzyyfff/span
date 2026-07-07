@@ -278,7 +278,11 @@ project details); only sanitized distillations reach the shipped files via PR.
   model_switch: "none"  # or ONE QUOTED line if the session changed models: what
                         # switched, when relative to the steps — keep the whole value
                         # quoted (free text with ": " breaks YAML). Parser run-stamps
-                        # stay whoever SERVED the requests (S7).
+                        # stay whoever SERVED the requests (S7). Addenda appended in
+                        # a later window state their own writing model (or explicitly
+                        # inherit it). model_switch notes record the base model id; a
+                        # harness variant suffix (e.g. [1m]) is noted in the same
+                        # line if present.
   harness: Claude Code
   effort: <session reasoning-effort if exposed, else unknown>
   run_id: <your run id from step 1 item 3>
