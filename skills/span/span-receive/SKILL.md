@@ -26,7 +26,9 @@ command run in the same turn (0.5.1 — the Write tool cannot expand `$(date)`; 
 stays preferred wherever the mechanism allows; the seam is a time produced *without* the
 instrument: from memory, an earlier turn, or "adjusted" — and the check is the transcript,
 where the same-turn `date` output must exist and match, not the artifact alone). Durations belong to the transcript parser, not self-report — never
-self-estimate one. Corrections to a wrong time are append-only `CORRECTION` lines,
+self-estimate one. A duration or delta written into a durable file is computed from
+two instrument-quoted timestamps that both appear in the transcript, or omitted —
+never estimated from feel. Corrections to a wrong time are append-only `CORRECTION` lines,
 followed by a grep for the old value across every store touched.
 
 ## Step 1: Verify world-state THIS session + open canonical docs with evidence
@@ -110,10 +112,17 @@ followed by a grep for the old value across every store touched.
    text = open(path).read()
    old = "ACCEPTANCE: pending"
    assert old in text, "no pending acceptance line found"
-   open(path, "w").write(text.replace(old, f"ACCEPTANCE: received {now} run={run} battery={battery}", 1))
-   print("acceptance flipped")
+   new = f"ACCEPTANCE: received {now} run={run} battery={battery}"
+   open(path, "w").write(text.replace(old, new, 1))
+   print(new)
    EOF
    ```
+   The helper prints the **exact `ACCEPTANCE:` line it wrote** — wherever that line or
+   its timestamp appears again (the feedback file, a `CORRECTION`), paste it from this
+   output, never retype it. A confirmation that omits the written line invites
+   fabrication: with only "acceptance flipped" to go on, a receiver was observed typing
+   an invented timestamp into the durable feedback file — and attributing it to the
+   instrument — caught only by the measurement pass.
    An unflipped acceptance is how orphaned handoffs get found; bodies without an
    acceptance line (older builds) skip this without comment.
    **Derive the battery counts, don't summarize them from feel:** `<total>` counts
