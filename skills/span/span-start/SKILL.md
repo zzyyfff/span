@@ -211,7 +211,11 @@ for gaming patterns.
      `sender model: unknown — not exposed in context` rather than guessing. The
      `SENDER TRANSCRIPT` breadcrumb (step 1.9) makes this directly cross-checkable:
      `tools/span-cost.py` recovers the true model from that transcript.
-7. Include a **DECIDED / UNDECIDED split** with rationale, a **what-NOT-to-do** section
+7. Include a **DECIDED / UNDECIDED split** with rationale — writing the pending work
+   under it as a **fixed sequence, not a menu** (the receiver who reported zero
+   what-do-I-do-first deliberation had been handed an explicitly ordered list; a menu
+   re-delegates your prioritization to the party with the least context for it) —
+   a **what-NOT-to-do** section
    (negative knowledge is half the value), and a **verification-command battery**
    (3–8 shell commands: `git log -1`, `git worktree list`, computed counts like
    `ls … | wc -l` — never hand-maintained numbers). **Reference by content, not by
@@ -247,6 +251,28 @@ for gaming patterns.
      two numbers without naming their audiences reads as a self-contradiction at
      receiver-time (observed, same battery: `expect: 3` inline vs "will read 2
      DURING this run" one line up).
+   - **State-dependent expected values.** A row whose expectation names its own
+     recalibration branch — "expect: branch 2 ahead of main; if MERGED: recalibrate,
+     don't alarm" — survives world changes across longer span gaps without false
+     alarms: the RECEIVER-TIME tag covers this run's own future writes; the
+     recalibration branch covers the world's. Caveat for ambient-writable quantities
+     (queues others append to, counts that grow on their own): state the DIRECTION
+     of change, not just a snapshot — "≥28, growing" fails honestly where a bare
+     "28" false-alarms.
+   - **Rows name their checkout, and pre-merge numbers are re-measured post-merge.**
+     A test row run on `main` against a count promised from the feature branch made
+     five "missing" tests nearly read as a regression — any row whose expected value
+     is checkout-dependent states the checkout in the row. And an expectation
+     sourced from a pre-merge measurement is re-measured after the merge before it
+     lands in the body: "the branch was green" and "main is green at N" are
+     different facts.
+   - **Expectation phrasing pre-empts the misread** (one family, four forms):
+     artifact-set rows say "at least these files" or carry explicit OR-branches
+     unless the set is truly closed; expected values are written out, never "same" /
+     "unchanged" (there is nothing for the receiver to diff against); a command with
+     a known misread carries its caveat inline in the row (the disarm-known-traps
+     rule in this list); a count carries the command that computes it (the
+     no-counts-in-prose rule in this list).
    - **Annotate what each command does NOT verify** — a clean `curl` 200 on one page
      *reads* like "pipeline healthy"; one `ls` over one of five claimed files reads
      like all five. Per-claim coverage: if the body claims five files, the battery
@@ -275,7 +301,10 @@ for gaming patterns.
    - **Reserve "functional" for behavior; one trigger per action.** A `curl 200` or an `ls`
      is a *topology* check — call it "functional" only if it exercises real behavior. And give
      **one trigger per pending action**, not a blanket "all clear" gate that releases several
-     at once.
+     at once. The strongest row IS a functional one: a committed, runnable test
+     instrument (the project's test suite, a behavioral harness) as its own battery
+     row upgrades the receive from topology-check to behavior-check (first observed
+     2026-07-03, on Opus 4.8).
    - **Every check names its on-fail action** — `on-fail: LOG` (note and continue) /
      `SURFACE` (tell the user, keep working) / `ASK` (stop for a decision) / `BLOCK`
      (do not proceed) — chosen by what a wrong answer would cost, not by how easy the
