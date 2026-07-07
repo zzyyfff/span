@@ -94,7 +94,7 @@ def main():
     ok(len(runs) == 1, "window 1: one run detected")
     r = runs[0]
     ok(r["schema_version"] == 2, "schema_version == 2")
-    ok(r["parser_version"] == "2.1", "parser_version == '2.1'")
+    ok(r["parser_version"] == "2.2", "parser_version == '2.2'")
     ok(r["run_id"] == "r-abc123", "META run_id", repr(r["run_id"]))
     ok(r["span_version"] == "0.5.0", "META span_version (out-of-order keys)", repr(r["span_version"]))
     ok(r["effort"] == "high", "META effort", repr(r["effort"]))
@@ -342,6 +342,142 @@ def main():
        "identical raw catch emitted in two windows counts in both runs",
        json.dumps([runs10[0]["catch_count"], runs10[1]["catch_count"]]))
 
+    # ---- P0 (cycle-4, v2.2): one emission surfaces ×2..×4 per session — the
+    # echo's command string carries run=$_R unexpanded while its tool_result is
+    # expanded (different raws), plus feedback-file embeds re-inject the text on
+    # write and read-back; (raw,target) dedup counted the twins separately.
+    # Attributed from transcript 21790131-e0ee (run 20260704T100439): every
+    # catch on that row exactly ×2. Dedup is now session-wide on normalized
+    # content, expanded occurrence authoritative.
+    f9_meta_cmd = ('_R="20260704T100439-1-f9f9f9" && echo "[SPAN-META run=$_R '
+                   'version=v0.5.2 effort=high tier=full links=none]"')
+    f9_meta_out = ("[SPAN-META run=20260704T100439-1-f9f9f9 version=v0.5.2 "
+                   "effort=high tier=full links=none]")
+    events11 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m11"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m11"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=A class=stale-count '
+                   'would=README said 41 runs, history says 55]"', 2, tid="tu-c11"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=README said 41 runs, history says 55]", 2, 30, tid="tu-c11"),
+        user_text("done", 6),
+    ]
+    r11 = analyze(events11)[0]
+    ok(r11["catch_count"] == 1,
+       "F9 ×2 pattern (seam=A): unexpanded command twin + expanded result twin = ONE catch",
+       json.dumps(r11["catches"]))
+    ok(r11["catches"][0]["marker_run_id"] == "20260704T100439-1-f9f9f9",
+       "F9 ×2: expanded occurrence authoritative (real run id recorded, not $_R)",
+       json.dumps(r11["catches"]))
+    ok(not any("unexpanded run=" in w for w in r11["warnings"]),
+       "F9 ×2: no unexpanded-run warning when an expanded twin exists",
+       json.dumps(r11["warnings"]))
+
+    # seam=probe twins (the F7/F10 dup pattern — the fix must not be seam-A-only),
+    # plus a near-miss twin pair: same mechanism, same collapse
+    events12 = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m12"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m12"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=probe class=unembedded-defended-claim '
+                   'would=defended row cites no embedded output]"', 2, tid="tu-c12"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=probe "
+                          "class=unembedded-defended-claim "
+                          "would=defended row cites no embedded output]", 2, 30, tid="tu-c12"),
+        bash_event('echo "[SPAN-NEARMISS run=$_R class=stale-relay caught_by=probe '
+                   'would=relayed an inherited claim unmarked]"', 3, tid="tu-n12"),
+        tool_result_event("[SPAN-NEARMISS run=20260704T100439-1-f9f9f9 class=stale-relay "
+                          "caught_by=probe would=relayed an inherited claim unmarked]",
+                          3, 30, tid="tu-n12"),
+        user_text("done", 6),
+    ]
+    r12 = analyze(events12)[0]
+    ok(r12["catch_count"] == 1 and r12["catches"][0]["seam"] == "probe",
+       "seam=probe twins (F7/F10 pattern) collapse to one catch", json.dumps(r12["catches"]))
+    ok(r12["near_miss_count"] == 1 and r12["near_misses"][0]["marker_run_id"]
+       == "20260704T100439-1-f9f9f9",
+       "near-miss twins collapse too, expanded twin authoritative",
+       json.dumps(r12["near_misses"]))
+
+    # preservation property: two GENUINE same-seam same-class catches with
+    # different would= text are NOT the same catch — a (seam,class)-keyed dedup
+    # would lose one (the lossy design the fix explicitly rejects)
+    events13 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m13"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m13"),
+        bash_event("echo '[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                   "would=README run total stale]'", 2, tid="tu-a13"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=README run total stale]", 2, 30, tid="tu-a13"),
+        bash_event("echo '[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                   "would=CHANGELOG assertion count stale]'", 3, tid="tu-b13"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=A class=stale-count "
+                          "would=CHANGELOG assertion count stale]", 3, 30, tid="tu-b13"),
+        user_text("done", 6),
+    ]
+    r13 = analyze(events13)[0]
+    ok(r13["catch_count"] == 2,
+       "two genuine same-class catches with different would= BOTH survive",
+       json.dumps(r13["catches"]))
+    ok({c["would"] for c in r13["catches"]}
+       == {"README run total stale", "CHANGELOG assertion count stale"},
+       "preserved catches keep their distinct would= text", json.dumps(r13["catches"]))
+
+    # ---- finding 4 (codex, ACCEPTED loss mode — NOT a bug, documented): the
+    # dedup key whitespace-collapses would=, so two catches whose would= differ
+    # ONLY in whitespace formatting collapse to ONE. This is the deliberate
+    # trade-off: re-injected marker copies routinely differ in line-wrapping
+    # across echo/read-back contexts, and that is the exact duplication killed.
+    # Any NON-whitespace would= difference still keeps both (events13 above).
+    events_ws = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-ws version=v0.5.2 effort=high tier=full links=none]'",
+                   1, tid="tu-mws"),
+        tool_result_event("[SPAN-META run=r-ws version=v0.5.2 effort=high tier=full links=none]",
+                          1, 30, tid="tu-mws"),
+        bash_event("echo '[SPAN-CATCH run=r-ws seam=A class=c would=one   two    three]'",
+                   2, tid="tu-aws"),
+        tool_result_event("[SPAN-CATCH run=r-ws seam=A class=c would=one   two    three]",
+                          2, 30, tid="tu-aws"),
+        bash_event("echo '[SPAN-CATCH run=r-ws seam=A class=c would=one two three]'",
+                   3, tid="tu-bws"),
+        tool_result_event("[SPAN-CATCH run=r-ws seam=A class=c would=one two three]",
+                          3, 30, tid="tu-bws"),
+        user_text("done", 6),
+    ]
+    r_ws = analyze(events_ws)[0]
+    # ACCEPTED, documented loss: 'one   two    three' and 'one two three' are two
+    # emissions but collapse to one catch because the key normalizes would=
+    # whitespace. Asserting the loss so a future change to it is a conscious one.
+    ok(r_ws["catch_count"] == 1,
+       "finding 4 (accepted loss): whitespace-only would= difference collapses to one catch",
+       json.dumps(r_ws["catches"]))
+
+    # full ×4 re-injection: command (unexpanded) + tool_result (expanded) +
+    # heredoc feedback-file embed (write) + read-back of that file = ONE catch
+    events14 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event(f9_meta_cmd, 1, tid="tu-m14"),
+        tool_result_event(f9_meta_out, 1, 30, tid="tu-m14"),
+        bash_event('echo "[SPAN-CATCH run=$_R seam=measurement class=x4-echo '
+                   'would=same marker text everywhere]"', 2, tid="tu-c14"),
+        tool_result_event("[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement "
+                          "class=x4-echo would=same marker text everywhere]", 2, 30, tid="tu-c14"),
+        bash_event("cat >> feedback.md <<'EOF'\nmarkers:\n"
+                   "[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement class=x4-echo "
+                   "would=same marker text everywhere]\nEOF", 3, tid="tu-h14"),
+        bash_event("cat feedback.md", 4, tid="tu-r14"),
+        tool_result_event("markers:\n[SPAN-CATCH run=20260704T100439-1-f9f9f9 seam=measurement "
+                          "class=x4-echo would=same marker text everywhere]", 4, 30, tid="tu-r14"),
+        user_text("done", 8),
+    ]
+    r14 = analyze(events14)[0]
+    ok(r14["catch_count"] == 1,
+       "×4 re-injection (command + result + embed + read-back) collapses to ONE catch",
+       json.dumps(r14["catches"]))
+
     # ---- v1 rows stay loadable; dedup key unchanged
     v1_row = {"schema_version": 1, "session_id": "s1", "skill": "span-start",
               "started_at": "2026-06-08T21:57:09+00:00"}
@@ -456,6 +592,294 @@ def main():
             rc = sc.rebuild_history(hist2, [], visited=set())
         ok(rc == 1 and "refusing" in buf.getvalue(), "rebuild with zero runs is refused")
         ok(len([json.loads(x) for x in open(hist2)]) == 3, "refused rebuild leaves file untouched")
+
+    # ---- append_history (module-level; main() delegates): new keys appended,
+    # materially identical same-key runs skipped
+    with tempfile.TemporaryDirectory() as td:
+        hist3 = os.path.join(td, "hist3.jsonl")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            stats = sc.append_history(hist3, [r, r7])
+        ok(stats == {"appended": 2, "refreshed": 0, "skipped": 0, "refused_downgrade": 0},
+           "append_history: fresh file gets both runs", json.dumps(stats))
+        ok(len(open(hist3).readlines()) == 2, "append_history: two rows on disk")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            stats = sc.append_history(hist3, [r, r7])
+        ok(stats["appended"] == 0 and stats["skipped"] == 2,
+           "append_history: re-append of identical runs skips both", json.dumps(stats))
+        ok(len(open(hist3).readlines()) == 2, "append_history: file unchanged on skip")
+        ok("appended 0 new run(s)" in buf.getvalue(),
+           "append_history: summary line still printed", buf.getvalue())
+
+    # ---- S2: refresh-aware --append-history (v2.2). A history row is a
+    # snapshot; the transcript keeps growing. Same-key rows refresh on material
+    # diffs (both directions), never downgrade complete→truncated, skip on
+    # material identity; one backup per invocation.
+    def hrow(sid="s-live", started="2026-07-03T08:24:00+00:00", truncated=False,
+             catches=0, nm=0, wall=1800.0, unattended=1500.0, out_tokens=40000,
+             link="r-sender", warnings=(), **extra):
+        row = {
+            "schema_version": 2, "session_id": sid, "skill": "span-start",
+            "started_at": started, "wall_clock_s": wall, "unattended_s": unattended,
+            "catch_count": catches, "near_miss_count": nm,
+            "tokens": {"output": out_tokens, "input_uncached": 100,
+                       "cache_creation": 0, "cache_read": 0, "api_calls": 30},
+            "run_id": f"r-{sid}", "link_run_id": link, "effort": "high",
+            "tier": "full",
+            "warnings": list(warnings) + ([sc.TRUNCATION_WARNING] if truncated else []),
+        }
+        row.update(extra)
+        return row
+
+    def refresh(hist_rows, incoming):
+        with tempfile.TemporaryDirectory() as td:
+            hist = os.path.join(td, "h.jsonl")
+            with open(hist, "w") as f:
+                for row in hist_rows:
+                    f.write(json.dumps(row) + "\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                stats = sc.append_history(hist, incoming)
+            rows = [json.loads(x) for x in open(hist)]
+            backups = [n for n in os.listdir(td) if ".bak-" in n]
+            return stats, rows, backups, buf.getvalue()
+
+    # spec test 1: truncated→complete replacement (the 2026-07-06 mid-flight
+    # capture: 2.4min/0 catches appended live; true row 30.2min/6 catches)
+    stats, rows, backups, err = refresh(
+        [hrow(truncated=True, wall=144.0, unattended=144.0, catches=0)],
+        [hrow(truncated=False, wall=1812.0, unattended=1512.0, catches=6)])
+    ok(stats["refreshed"] == 1 and stats["appended"] == 0,
+       "S2: truncated→complete refreshes the stored row", json.dumps(stats))
+    ok(len(rows) == 1 and rows[0]["catch_count"] == 6
+       and not sc.is_truncated(rows[0]),
+       "S2: completed row replaced the mid-flight capture", json.dumps(rows[0]["warnings"]))
+    ok(len(backups) == 1, "S2: refresh took exactly one backup", json.dumps(backups))
+    ok("refreshed span-start s-live" in err and "truncated True→False" in err,
+       "S2: what was refreshed is printed", err)
+
+    # spec test 2: count growth with no truncation involved (the armed 07-03
+    # receive row: appended catch_count 0, session later emitted the catch)
+    stats, rows, _, err = refresh([hrow(catches=0)], [hrow(catches=1)])
+    ok(stats["refreshed"] == 1 and rows[0]["catch_count"] == 1,
+       "S2: post-append marker growth refreshes (no truncation flag involved)",
+       json.dumps(stats))
+    ok("catch_count 0→1" in err, "S2: count growth named in the refresh line", err)
+
+    # spec test 3: complete→truncated NEVER downgrades, even with other diffs
+    stats, rows, backups, err = refresh(
+        [hrow(catches=6, wall=1812.0)],
+        [hrow(truncated=True, catches=0, wall=144.0, unattended=100.0)])
+    ok(stats["refused_downgrade"] == 1 and stats["refreshed"] == 0,
+       "S2: complete→truncated refused (never-downgrade, truncation-scoped)",
+       json.dumps(stats))
+    ok(rows[0]["catch_count"] == 6 and not backups,
+       "S2: refusal leaves the file untouched, no backup burned", json.dumps(rows[0]))
+    ok("never-downgrade" in err, "S2: refusal reason printed", err)
+
+    # judge-required direction test: counts refresh DOWNWARD too — a stored
+    # 2.1 row with doubled catches vs a fresh 2.2 parse with the lower true
+    # count (never-downgrade must NOT block legitimate count shrink)
+    stats, rows, _, err = refresh([hrow(catches=2)], [hrow(catches=1)])
+    ok(stats["refreshed"] == 1 and rows[0]["catch_count"] == 1,
+       "S2: doubled-catch 2.1 row refreshes DOWN to the true 2.2 count",
+       json.dumps(stats))
+
+    # spec test 4: materially identical rows untouched — S8's warning
+    # rewording and additive fields must NOT trigger refresh
+    stats, rows, backups, _ = refresh(
+        [hrow(warnings=["7 event(s) in window had no usable timestamp"])],
+        [hrow(warnings=["reworded warning text entirely"], untimed_events=7,
+              untimed_by_type={"file-history-snapshot": 7})])
+    ok(stats == {"appended": 0, "refreshed": 0, "skipped": 1, "refused_downgrade": 0},
+       "S2: warning rewording + additive fields alone do not refresh", json.dumps(stats))
+    ok("untimed_events" not in json.dumps(rows[0]) and not backups,
+       "S2: materially identical incoming row leaves the stored row byte-true")
+
+    # spec test 5: unrelated keys untouched by a refresh invocation
+    bystander = hrow(sid="s-other", started="2026-07-01T10:00:00+00:00", catches=3)
+    stats, rows, _, _ = refresh(
+        [bystander, hrow(catches=0)],
+        [hrow(catches=1), hrow(sid="s-new", started="2026-07-07T09:00:00+00:00")])
+    ok(stats["refreshed"] == 1 and stats["appended"] == 1, "S2: mixed refresh+append stats",
+       json.dumps(stats))
+    by_sid = {x["session_id"]: x for x in rows}
+    ok(by_sid["s-other"] == bystander, "S2: unrelated key carried byte-identical")
+    ok(by_sid["s-live"]["catch_count"] == 1 and "s-new" in by_sid,
+       "S2: refresh lands in place, new key appended at end", json.dumps(sorted(by_sid)))
+
+    # judge-required identity-field test: the F7 prefer-later-META fix must
+    # reach stored rows via append — links=PENDING → real id, all else equal
+    stats, rows, _, err = refresh([hrow(link="PENDING")], [hrow(link="r-sender9")])
+    ok(stats["refreshed"] == 1 and rows[0]["link_run_id"] == "r-sender9",
+       "S2: identity fields are material — links=PENDING row refreshes to real id",
+       json.dumps(stats))
+    ok("link_run_id" in err, "S2: identity refresh named in the refresh line", err)
+
+    # ---- finding 2 (codex): material_diff sees catch/near-miss PAYLOAD changes
+    # and span_version / span_meta_raw, not just counts — a parser upgrade that
+    # heals a stored row's marker_run_id ($_R → real id) with an UNCHANGED count
+    # must self-heal the row on the next append-scan.
+    def with_catches(catch_objs, **kw):
+        row = hrow(catches=len(catch_objs), **kw)
+        row["catches"] = catch_objs
+        return row
+
+    catch_stale = [{"seam": "A", "class": "stale-count", "would": "x",
+                    "marker_run_id": "$_R", "in_window": True, "ts": None, "raw": "[…$_R…]"}]
+    catch_fixed = [{"seam": "A", "class": "stale-count", "would": "x",
+                    "marker_run_id": "r1", "in_window": True, "ts": None, "raw": "[…r1…]"}]
+    stats, rows, backups, err = refresh([with_catches(catch_stale)],
+                                        [with_catches(catch_fixed)])
+    ok(stats["refreshed"] == 1 and rows[0]["catches"][0]["marker_run_id"] == "r1",
+       "finding 2: catch payload change (marker_run_id $_R→r1) refreshes despite equal count",
+       json.dumps(stats))
+    ok("catches payload changed" in err,
+       "finding 2: payload change named in the refresh line", err)
+    # identical payloads (same count, same content) still skip — no backup burned
+    stats, rows, backups, _ = refresh([with_catches(catch_fixed)],
+                                      [with_catches(catch_fixed)])
+    ok(stats == {"appended": 0, "refreshed": 0, "skipped": 1, "refused_downgrade": 0}
+       and not backups,
+       "finding 2: identical catch payloads still skip", json.dumps(stats))
+    # span_version alone is material (added to MATERIAL_IDENTITY_FIELDS)
+    stats, _, _, err = refresh([hrow(span_version="v0.5.1")], [hrow(span_version="v0.5.2")])
+    ok(stats["refreshed"] == 1 and "span_version" in err,
+       "finding 2: span_version change is material", err)
+    # span_meta_raw alone is material
+    stats, _, _, err = refresh([hrow(span_meta_raw="[SPAN-META run=r …old]")],
+                               [hrow(span_meta_raw="[SPAN-META run=r …new]")])
+    ok(stats["refreshed"] == 1 and "span_meta_raw" in err,
+       "finding 2: span_meta_raw change is material", err)
+
+    # ---- finding 3 (codex): backup names carry pid+random, so two same-second
+    # refresh invocations leave TWO distinct backups (the old seconds-only stamp
+    # let the second overwrite the first). Temp files are unique too
+    # (NamedTemporaryFile), so os.replace leaves no '<hist>.tmp-…' behind.
+    with tempfile.TemporaryDirectory() as td:
+        histf = os.path.join(td, "h.jsonl")
+        with open(histf, "w") as f:
+            f.write(json.dumps(hrow(catches=0)) + "\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            sc.append_history(histf, [hrow(catches=1)])   # refresh #1: 0→1
+            sc.append_history(histf, [hrow(catches=2)])   # refresh #2: 1→2 (same second)
+        backups = [n for n in os.listdir(td) if ".bak-" in n]
+        ok(len(backups) == 2,
+           "finding 3: two same-second refresh invocations leave two distinct backups",
+           json.dumps(sorted(backups)))
+        ok(not any(".tmp-" in n for n in os.listdir(td)),
+           "finding 3: no leftover temp file after atomic replace",
+           json.dumps(sorted(os.listdir(td))))
+
+    # ---- F7 (parsing side): a later META with a real links= beats an earlier
+    # links=PENDING (PENDING passes the template test; first-wins kept it)
+    events15 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=PENDING]'",
+                   1, tid="tu-m15a"),
+        tool_result_event("[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=PENDING]",
+                          1, 30, tid="tu-m15a"),
+        bash_event("echo '[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=r-real-sender]'",
+                   2, tid="tu-m15b"),
+        tool_result_event("[SPAN-META run=r-f7 version=v0.5.2 effort=high tier=full links=r-real-sender]",
+                          2, 30, tid="tu-m15b"),
+        user_text("done", 5),
+    ]
+    r15 = analyze(events15)[0]
+    ok(r15["link_run_id"] == "r-real-sender",
+       "F7: later most-complete META (real links=) beats earlier links=PENDING",
+       repr(r15["link_run_id"]))
+    ok(r15["run_id"] == "r-f7", "F7: identity fields otherwise unchanged", repr(r15["run_id"]))
+
+    # ---- finding 1 (codex): 'unknown'/'none'/'' are NOT real values, so an
+    # earlier degraded META must not tie-and-win over a later real-valued one.
+    # Earlier fills version=unknown effort=unknown links=none (all present, so a
+    # naive present-key count scores it 5 and earliest-wins keeps it); real-value
+    # completeness scores it 2 (run, tier) and the later META wins.
+    events18 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r version=unknown effort=unknown tier=full links=none]'",
+                   1, tid="tu-m18a"),
+        tool_result_event("[SPAN-META run=r version=unknown effort=unknown tier=full links=none]",
+                          1, 30, tid="tu-m18a"),
+        bash_event("echo '[SPAN-META run=r version=v0.5.2 effort=high tier=full links=r-sender9]'",
+                   2, tid="tu-m18b"),
+        tool_result_event("[SPAN-META run=r version=v0.5.2 effort=high tier=full links=r-sender9]",
+                          2, 30, tid="tu-m18b"),
+        user_text("done", 5),
+    ]
+    r18 = analyze(events18)[0]
+    ok(r18["span_version"] == "v0.5.2" and r18["effort"] == "high"
+       and r18["link_run_id"] == "r-sender9",
+       "finding 1: later real-valued META beats earlier unknown/none-filled META",
+       json.dumps({k: r18[k] for k in ("span_version", "effort", "link_run_id")}))
+    # a lone degraded META is still recorded — unfilled ≠ discarded
+    events18b = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r version=unknown effort=unknown tier=full links=none]'",
+                   1, tid="tu-m18c"),
+        tool_result_event("[SPAN-META run=r version=unknown effort=unknown tier=full links=none]",
+                          1, 30, tid="tu-m18c"),
+        user_text("done", 5),
+    ]
+    r18b = analyze(events18b)[0]
+    ok(r18b["run_id"] == "r" and r18b["span_version"] == "unknown",
+       "finding 1: a lone degraded META is still recorded (unfilled ≠ discarded)",
+       json.dumps({k: r18b[k] for k in ("run_id", "span_version")}))
+
+    # ---- S8: untimed-event triage (v2.2). Known non-temporal harness metadata
+    # is counted in additive row fields and summarized once per scan; only
+    # untimed events of NON-allowlisted types warn per run.
+    events16 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo hi", 1, tid="tu-s16"),
+        {"type": "custom-title", "customTitle": "cycle-4 build"},
+        {"type": "file-history-snapshot"},
+        {"type": "file-history-snapshot"},
+        {"type": "mode"},
+        {"type": "last-prompt"},
+        user_text("done", 5),
+    ]
+    r16 = analyze(events16)[0]
+    ok(r16["untimed_events"] == 5 and r16["untimed_by_type"]
+       == {"custom-title": 1, "file-history-snapshot": 2, "mode": 1, "last-prompt": 1},
+       "S8: untimed events counted per type in additive row fields",
+       json.dumps(r16["untimed_by_type"]))
+    ok(r16["schema_version"] == 2, "S8: schema_version stays 2 (fields are additive)")
+    ok(not any("no usable timestamp" in w for w in r16["warnings"]),
+       "S8: allowlisted-only untimed events raise NO per-run warning",
+       json.dumps(r16["warnings"]))
+
+    # MERGE CONDITION (judge 1): an untimed event of a type OUTSIDE the
+    # allowlist must still warn loudly per run — unknown types fail loud.
+    # A typeless event counts as '?' and can never pass the allowlist.
+    events17 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo hi", 1, tid="tu-s17"),
+        {"type": "file-history-snapshot"},
+        {"type": "user",
+         "message": {"content": [{"type": "tool_result", "tool_use_id": "tu-s17",
+                                  "content": "hi"}]}},
+        {"unstamped": "and typeless"},
+        user_text("done", 5),
+    ]
+    r17 = analyze(events17)[0]
+    ok(any("no usable timestamp" in w and "non-allowlisted type(s): ?, user" in w
+           for w in r17["warnings"]),
+       "S8 merge condition: non-allowlisted untimed types warn LOUDLY per run",
+       json.dumps(r17["warnings"]))
+    ok(r17["untimed_events"] == 3 and r17["untimed_by_type"].get("?") == 1,
+       "S8: loud row still counts every untimed event, typeless as '?'",
+       json.dumps(r17["untimed_by_type"]))
+
+    # scan-level summary: aggregates the ALLOWLISTED untimed counts only
+    line = sc.untimed_summary_line([r16, r17, r2])
+    ok(line is not None and line.startswith("6 untimed event(s) across 2 run(s)")
+       and "file-history-snapshot×3" in line,
+       "S8: one summary line per scan over allowlisted untimed events", repr(line))
+    ok(sc.untimed_summary_line([r2]) is None,
+       "S8: no allowlisted untimed events → no summary line")
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
