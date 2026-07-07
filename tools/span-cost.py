@@ -1056,19 +1056,28 @@ def material_diff(stored, incoming):
 
 def _backup_history(hist):
     """Copy hist to a UNIQUE .bak path and return it. The name carries the UTC
-    second, this PID, and 6 random hex chars, so two invocations within the
-    same second — or two processes — never share, and silently overwrite, a
-    backup (finding 3). One backup per invocation. NOTE: unique names prevent
-    silent backup loss; they do NOT make concurrent scans over the same history
-    file safe — the no-scan-while-a-span-is-live rule is the operational guard
-    for that."""
-    backup = "{}.bak-{}-{}-{}".format(
-        hist,
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-        os.getpid(),
-        os.urandom(3).hex(),
-    )
-    shutil.copy2(hist, backup)
+    second, this PID, and 6 random hex chars; the file is created with
+    O_CREAT|O_EXCL, so even a suffix collision can never silently overwrite an
+    existing backup — on EEXIST a fresh suffix is drawn (finding 3, round-2
+    hardening: exclusive-create, not collision-resistance). One backup per
+    invocation. NOTE: unique names prevent silent backup loss; they do NOT make
+    concurrent scans over the same history file safe — the
+    no-scan-while-a-span-is-live rule is the operational guard for that."""
+    while True:
+        backup = "{}.bak-{}-{}-{}".format(
+            hist,
+            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+            os.getpid(),
+            os.urandom(3).hex(),
+        )
+        try:
+            fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            break
+        except FileExistsError:
+            continue
+    with os.fdopen(fd, "wb") as out, open(hist, "rb") as src:
+        shutil.copyfileobj(src, out)
+    shutil.copystat(hist, backup)
     return backup
 
 
