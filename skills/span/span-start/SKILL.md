@@ -574,6 +574,10 @@ runs apart.
   project: <distinctive project/worktree token — same token as the filename>
   build: <output of the build-stamp command below>
   writer_model: <exact model ID, e.g. claude-fable-5 — never guessed; "unknown — not exposed" if absent>
+  model_switch: "none"  # or ONE QUOTED line if the session changed models: what
+                        # switched, when relative to the steps — keep the whole value
+                        # quoted (free text with ": " breaks YAML). Parser run-stamps
+                        # stay whoever SERVED the requests (S7).
   harness: Claude Code
   effort: <session reasoning-effort if your context exposes it, else unknown>
   run_id: <run id from step 0>

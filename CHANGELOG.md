@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **`model_switch` feedback front-matter line (S7, CEO-decided 2026-07-07).** Both
+  skill templates gain one optional line recording session-level model switches
+  ("what switched, when relative to the steps"). Parser run-stamps are unchanged and
+  keep meaning "whoever served the requests" — validated against the first known
+  mid-session switch (144-row census, 0 multi-model run windows; PR #25 comment
+  thread). A materially mid-run switch (models dict >1 key) is a noted rare exception
+  that gets a deeper look when it first occurs. S7/§5.1 closed.
+
+### Docs
+- **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
+  FIXITY-COMMAND embedded in a handoff body is rerunnable from the body text.
+  Candidate only — cycle-4-gated like S1–S9.
+
 ## 0.5.2 — 2026-07-02 — instrument hardening (parser-only; skill text untouched)
 
 Three instrument-integrity defects, all found by the third 2026-07-02 dogfood (the first

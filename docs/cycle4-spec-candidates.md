@@ -2,7 +2,8 @@
 
 Status: CANDIDATES, not commitments. Written during the final-Fable-window mining pass
 (CEO-directed 2026-07-06); every item here waits for cycle-4's CEO+governor gate — nothing
-in this doc authorizes a build. Evidence is referenced by **run id + date/role** (the raw
+in this doc authorizes a build. Exception: a section carrying a per-item **DECIDED**
+stamp records an explicit dated CEO decision for that item alone. Evidence is referenced by **run id + date/role** (the raw
 dev-feedback files and history rows are local-only and never ship; maintainers resolve
 run ids locally via `history.jsonl` and the dev-feedback front-matter's `run_id` field).
 
@@ -166,10 +167,22 @@ every observed run; the session-level switch narrative belongs to feedback front
 started on another tier, switched mid-session" note).
 
 **Spec.** DECIDE: keep the parser's per-window stamp unchanged (no code); add one
-feedback-template line for session-level switch notes. Closes §5.1 pending CEO nod.
+feedback-template line for session-level switch notes. Closes §5.1 on CEO nod
+(granted — see DECIDED below).
+
+**DECIDED (CEO nod, 2026-07-07) — implemented same day.** The awaited mixed-session
+datapoint landed and matched its pre-registered expectations (see the PR #25 comment
+thread, 2026-07-07: start window pure opus-4-8, receive window pure fable-5; census
+now 144 rows, 0 multi-model windows). Per-window stamp kept, no parser change; a
+`model_switch` line added to both feedback front-matter templates. **CEO refinement:**
+if a switch is ever *materially* mid-run — a run window actually served by more than
+one model (models dict >1 key; zero observed to date) — handle it as a noted rare
+exception and give it a deeper look when it first occurs; no mechanism is built for it
+now. §5.1 is closed.
 
 **Evidence.** history.jsonl models-dict census (0 of 142 multi-key, computed
-2026-07-06); sender run 20260704T111207-63201-e8c451 front-matter. **Size: S.**
+2026-07-06; re-run 2026-07-07 post-scan: 0 of 144); sender run
+20260704T111207-63201-e8c451 front-matter. **Size: S.**
 
 ## S8 — Timestamp-warning noise summarization (tools/span-cost.py)
 

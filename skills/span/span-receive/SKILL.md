@@ -255,6 +255,10 @@ project details); only sanitized distillations reach the shipped files via PR.
   project: <distinctive project/worktree token — same token as the filename>
   build: <output of the build-stamp command in span-start step 4 — git log -1 on the resolved skill dir>
   writer_model: <exact model ID — never guessed; "unknown — not exposed" if absent>
+  model_switch: "none"  # or ONE QUOTED line if the session changed models: what
+                        # switched, when relative to the steps — keep the whole value
+                        # quoted (free text with ": " breaks YAML). Parser run-stamps
+                        # stay whoever SERVED the requests (S7).
   harness: Claude Code
   effort: <session reasoning-effort if exposed, else unknown>
   run_id: <your run id from step 1 item 3>
