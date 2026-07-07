@@ -577,6 +577,14 @@ turns two seams into one seam at double cost:
    ```bash
    echo '[SPAN-NEARMISS run=<pasted-run-id> class=<kebab-word> caught_by=<mechanism|user|luck> would=<plain words>]'
    ```
+   **Marker-emission completeness:** Every dispositioned audit or measurement finding
+   gets its own `[SPAN-CATCH …]` marker emitted at disposition time — or an explicit
+   one-line no-marker rationale in the feedback file. The marker's `seam=` (on a
+   catch) or `caught_by=` (on a near-miss) reflects what actually caught it per the
+   account itself, never a default. A dispositioned finding
+   with no marker is lost telemetry: observed spreads like 8 findings applied vs 6
+   markers emitted are how the census undercounts, and a defaulted `caught_by=` was
+   observed contradicting its own file's prose account.
    **Immunity rule (load-bearing for the instrument):** emitting a `[SPAN-NEARMISS]`
    about your own work is *diligence* and is never held against the session that
    disclosed it — in audits, reviews, or measurement. Non-disclosure is the defect.
