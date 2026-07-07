@@ -214,7 +214,13 @@ for gaming patterns.
 7. Include a **DECIDED / UNDECIDED split** with rationale, a **what-NOT-to-do** section
    (negative knowledge is half the value), and a **verification-command battery**
    (3–8 shell commands: `git log -1`, `git worktree list`, computed counts like
-   `ls … | wc -l` — never hand-maintained numbers). The battery checks topology only;
+   `ls … | wc -l` — never hand-maintained numbers). **Reference by content, not by
+   position:** internal cross-references and cross-store pointers alike name the
+   thing and carry a grep-anchor ("the stamp row — grep `COMMITTED`"), never a
+   position, ordinal, line-number pin, or a bare slug no search resolves — a
+   positional reference is a staleness class created at write time (a READ FIRST
+   item pointing at "battery rows 5–6" pointed at the wrong rows by receive time).
+   The battery checks topology only;
    it does not verify content. Battery design rules (each observed earning its keep
    or failing without it):
    - **Never assert absence or a count in prose** — absence claims and written-out
@@ -784,3 +790,6 @@ line at 1c is the message the user must be able to act on safely without reading
   committed artifact (header + trailer + content, renamed from `.tmp`) counts.
 - Do not type a clock time, date, or duration into a durable file from memory — the
   shell appends time values (see the instrument-time rule above step 0).
+- Do not reference by position in a durable store — "rows 5–6", "the third bullet",
+  a bare line number or an unresolvable slug: name the target and give it a
+  grep-anchor (step 1.7).
