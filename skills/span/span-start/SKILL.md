@@ -673,7 +673,8 @@ runs apart.
   - **Launch AFTER the step-5 seal** — the default wherever wall-clock allows.
   - **Deliberately early:** the pass's prompt carries a pre-seal expectation block
     ("seal artifacts land at step 5 — absence before that is by-design") — the
-    RECEIVER-TIME analog (step 1.7) for the measurement layer.
+    RECEIVER-TIME analog (the battery's `# RECEIVER-TIME expectation:` tag rule)
+    for the measurement layer.
   - **Defer it into a queued review batch,** with the deferral recorded — a deferral
     without a recorded disposition is an abandonment.
   Whichever applies, the end-of-experience addendum's measurement stub is marked
@@ -792,13 +793,15 @@ after-the-fact update.)
       closed, under a short timeout:
       ```bash
       _BODY="<absolute path to the handoff body>"   # paste it — shells don't persist
-      _CN=$(grep -c '^FIXITY-COMMAND' "$_BODY"); _EN=$(grep -c '^FIXITY-EXPECTED' "$_BODY")
-      awk '/^FIXITY-COMMAND/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
-      awk '/^FIXITY-EXPECTED/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-expected.txt"
+      _CN=$(grep -c '^FIXITY-COMMAND[: ]' "$_BODY"); _EN=$(grep -c '^FIXITY-EXPECTED[ (:]' "$_BODY")
+      awk '/^FIXITY-COMMAND[: ]/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
+      awk '/^FIXITY-EXPECTED[ (:]/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-expected.txt"
       if [ "$_CN" != "1" ] || [ "$_EN" != "1" ]; then
         echo "FIXITY-SELF-TEST: FAIL — need exactly one FIXITY-COMMAND and one FIXITY-EXPECTED, found $_CN/$_EN — seal BLOCKED"
       elif [ ! -s "$_AUDIT_DIR/fixity-selftest.sh" ] || [ ! -s "$_AUDIT_DIR/fixity-expected.txt" ]; then
         echo "FIXITY-SELF-TEST: FAIL — extracted an empty block (fence drift?) — seal BLOCKED"
+      elif grep -qvE '^sha256=[0-9a-f]{16} size=[0-9]+ path=/' "$_AUDIT_DIR/fixity-expected.txt"; then
+        echo "FIXITY-SELF-TEST: FAIL — FIXITY-EXPECTED has lines outside the manifest shape (sha256= size= path=) — seal BLOCKED"
       elif ! timeout 60 sh "$_AUDIT_DIR/fixity-selftest.sh" </dev/null \
              > "$_AUDIT_DIR/fixity-selftest.out" 2> "$_AUDIT_DIR/fixity-selftest.err"; then
         echo "FIXITY-SELF-TEST: FAIL — command exited non-zero or timed out — seal BLOCKED"
