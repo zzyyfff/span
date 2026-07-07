@@ -152,6 +152,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -1048,6 +1049,42 @@ def material_diff(stored, incoming):
     return diffs
 
 
+def _backup_history(hist):
+    """Copy hist to a UNIQUE .bak path and return it. The name carries the UTC
+    second, this PID, and 6 random hex chars, so two invocations within the
+    same second — or two processes — never share, and silently overwrite, a
+    backup (finding 3). One backup per invocation. NOTE: unique names prevent
+    silent backup loss; they do NOT make concurrent scans over the same history
+    file safe — the no-scan-while-a-span-is-live rule is the operational guard
+    for that."""
+    backup = "{}.bak-{}-{}-{}".format(
+        hist,
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        os.getpid(),
+        os.urandom(3).hex(),
+    )
+    shutil.copy2(hist, backup)
+    return backup
+
+
+def _atomic_replace_lines(hist, out_lines):
+    """Write out_lines (one JSON row per line) to a per-invocation UNIQUE temp
+    file in hist's own directory, then os.replace it onto hist. The unique temp
+    name (tempfile.NamedTemporaryFile) means parallel invocations can never
+    clobber a shared '<hist>.tmp' mid-write (finding 3); the same-directory
+    placement keeps os.replace atomic on one filesystem. Concurrent scans over
+    the same history file remain unsupported — see _backup_history."""
+    parent = os.path.dirname(hist) or "."
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=parent,
+        prefix=os.path.basename(hist) + ".tmp-", delete=False,
+    ) as tf:
+        tmp = tf.name
+        for line in out_lines:
+            tf.write(line + "\n")
+    os.replace(tmp, hist)
+
+
 def append_history(hist_path, runs):
     """--append-history, refresh-aware (S2, v2.2). A history row is a snapshot
     of a transcript that may still have been growing, so a same-key incoming
@@ -1062,11 +1099,17 @@ def append_history(hist_path, runs):
       counts legitimately SHRINK under a corrected parser as well as grow when
       a still-open session emitted post-append markers.
 
-    Any refresh backs the file up ONCE per invocation and rewrites it via a
-    temp file + atomic rename (the --rebuild-history mechanism); untouched
-    lines — including unparseable ones — are preserved verbatim. Prints one
-    line per refresh/refusal and a summary to stderr. Returns
-    {"appended", "refreshed", "skipped", "refused_downgrade"} counts."""
+    Any refresh backs the file up ONCE per invocation (a uniquely-named .bak)
+    and rewrites it via a uniquely-named temp file + atomic rename (the
+    --rebuild-history mechanism); untouched lines — including unparseable ones —
+    are preserved verbatim. Prints one line per refresh/refusal and a summary to
+    stderr. Returns {"appended", "refreshed", "skipped", "refused_downgrade"}
+    counts.
+
+    Concurrent scans over the same history file are unsupported: the unique
+    backup/temp names prevent silent backup loss and mid-write clobbering, but
+    they do NOT serialize two writers — the no-scan-while-a-span-is-live rule is
+    the operational guard for that."""
     hist = os.path.expanduser(hist_path)
     parent = os.path.dirname(hist)
     if parent:
@@ -1123,15 +1166,13 @@ def append_history(hist_path, runs):
         )
 
     if replacements:
-        backup = f"{hist}.bak-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
-        shutil.copy2(hist, backup)  # one backup per invocation, before any rewrite
-        tmp = hist + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            for idx, line in enumerate(lines):
-                f.write((json.dumps(replacements[idx]) if idx in replacements else line) + "\n")
-            for run in to_append:
-                f.write(json.dumps(run) + "\n")
-        os.replace(tmp, hist)
+        backup = _backup_history(hist)  # one unique backup per invocation, before any rewrite
+        out = [
+            json.dumps(replacements[idx]) if idx in replacements else line
+            for idx, line in enumerate(lines)
+        ]
+        out.extend(json.dumps(run) for run in to_append)
+        _atomic_replace_lines(hist, out)
         print(f"history backed up to {backup}", file=sys.stderr)
     elif to_append:
         with open(hist, "a", encoding="utf-8") as f:
@@ -1449,16 +1490,11 @@ def rebuild_history(hist_path, runs, visited):
 
     backup = None
     if os.path.isfile(hist):
-        backup = f"{hist}.bak-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
-        shutil.copy2(hist, backup)
+        backup = _backup_history(hist)
 
-    tmp = hist + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        for run in runs:
-            f.write(json.dumps(run) + "\n")
-        for row in carried:
-            f.write(json.dumps(row) + "\n")
-    os.replace(tmp, hist)
+    out = [json.dumps(run) for run in runs]
+    out.extend(json.dumps(row) for row in carried)
+    _atomic_replace_lines(hist, out)
 
     print(
         f"rebuilt {hist}: {len(runs)} run(s) from this scan + {len(carried)} carried-forward "

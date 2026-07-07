@@ -723,6 +723,25 @@ def main():
     ok(stats["refreshed"] == 1 and "span_meta_raw" in err,
        "finding 2: span_meta_raw change is material", err)
 
+    # ---- finding 3 (codex): backup names carry pid+random, so two same-second
+    # refresh invocations leave TWO distinct backups (the old seconds-only stamp
+    # let the second overwrite the first). Temp files are unique too
+    # (NamedTemporaryFile), so os.replace leaves no '<hist>.tmp-…' behind.
+    with tempfile.TemporaryDirectory() as td:
+        histf = os.path.join(td, "h.jsonl")
+        with open(histf, "w") as f:
+            f.write(json.dumps(hrow(catches=0)) + "\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            sc.append_history(histf, [hrow(catches=1)])   # refresh #1: 0→1
+            sc.append_history(histf, [hrow(catches=2)])   # refresh #2: 1→2 (same second)
+        backups = [n for n in os.listdir(td) if ".bak-" in n]
+        ok(len(backups) == 2,
+           "finding 3: two same-second refresh invocations leave two distinct backups",
+           json.dumps(sorted(backups)))
+        ok(not any(".tmp-" in n for n in os.listdir(td)),
+           "finding 3: no leftover temp file after atomic replace",
+           json.dumps(sorted(os.listdir(td))))
+
     # ---- F7 (parsing side): a later META with a real links= beats an earlier
     # links=PENDING (PENDING passes the template test; first-wins kept it)
     events15 = [
