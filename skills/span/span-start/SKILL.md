@@ -612,6 +612,22 @@ runs apart.
   after the first write — audit findings against the feedback itself, corrections
   applied, post-debrief events. A feedback file without the closing addendum has
   captured the middle of the experience, not the whole of it.
+- **Measurement-pass timing (WHEN one runs; none is required):** a sender-side
+  measurement pass is NOT required by this skill — mandating one is a separate
+  decision with its own cost line (an observed pass costs 31k–90k tokens against a
+  37.9k-token span-start sender median). When a run does launch one, timing is the
+  defect class: a pass launched before the step-5 seal reads a pre-seal snapshot and
+  emits true-at-launch false findings ("fixity manifest missing" — it landed at seal,
+  minutes later). Three legitimate dispositions; pick one explicitly:
+  - **Launch AFTER the step-5 seal** — the default wherever wall-clock allows.
+  - **Deliberately early:** the pass's prompt carries a pre-seal expectation block
+    ("seal artifacts land at step 5 — absence before that is by-design") — the
+    RECEIVER-TIME analog (step 1.7) for the measurement layer.
+  - **Defer it into a queued review batch,** with the deferral recorded — a deferral
+    without a recorded disposition is an abandonment.
+  Whichever applies, the end-of-experience addendum's measurement stub is marked
+  `pending measurement` while the pass is in flight or queued, so an auditor can
+  tell in-progress from abandoned.
 - **Embed the evidence.** A feedback file narrating "I verified X / all commands
   matched" without the raw outputs reproduces, at the meta level, exactly the
   marker-substitution failure span exists to prevent — and it makes the file
