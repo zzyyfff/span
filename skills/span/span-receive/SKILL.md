@@ -103,7 +103,7 @@ followed by a grep for the old value across every store touched.
    second `ACCEPTANCE:` line (an appended second line leaves `pending` greppable and
    every orphan detector still fires):
    ```bash
-   python3 - "<absolute body path>" "<pasted-run-id>" "<rows-matched>/<rows-run>" <<'EOF'
+   python3 - "<absolute body path>" "<pasted-run-id>" "<matched>/<run>-of-<total>" <<'EOF'
    import datetime, sys
    path, run, battery = sys.argv[1], sys.argv[2], sys.argv[3]
    now = datetime.datetime.now(datetime.timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
@@ -116,8 +116,10 @@ followed by a grep for the old value across every store touched.
    ```
    An unflipped acceptance is how orphaned handoffs get found; bodies without an
    acceptance line (older builds) skip this without comment.
-   **Derive the battery argument, don't summarize it from feel:** `<rows matched>/<rows
-   run>` counts every discriminating command in the body's battery block, and any
+   **Derive the battery counts, don't summarize them from feel:** `<total>` counts
+   every discriminating command in the body's battery block, `<run>` the rows actually
+   executed, `<matched>` the rows that matched (same headline the completion signal at
+   the close of step 5 emits — derive once, use in both), and any
    mismatch — benign or not — is named in a parenthetical appended to the flipped line
    (cross-check: each mismatched row has its `[SPAN-CATCH seam=battery]` marker; the
    counts must reconcile). The helper takes the value as a free string and cannot check
@@ -350,7 +352,33 @@ step 5): never an AskUserQuestion / blocking prompt for a courtesy, and never ga
 "proceeding to the work" on an answer. If the user is away (an autonomous/overnight
 handoff), proceed on the evidence you have and route any later answer as an update.
 
-Then proceed to the work — starting with the immediate next action from step 3.
+**Close — emit the completion signal** (deliberately unnumbered: the sanction string
+above embeds "step 5", and step numbers here are load-bearing elsewhere). Before ANY
+downstream work, one terminal line in chat, this exact shape:
+
+```
+SPAN RECEIVE COMPLETE — run=<pasted-run-id>, battery=<matched>/<run>-of-<total>, next action: <one line>
+```
+
+- **The three-part battery headline is the honest one:** `<total>` counts every row in
+  the body's battery block, `<run>` the rows actually executed, `<matched>` the rows
+  that matched — a blocked or skipped row is a third state, not a pass, so it lowers
+  `<run>` below `<total>` instead of hiding inside a clean-looking `n/n`. Same counts
+  as the acceptance flip (step 1) — derive once, use in both.
+- **`next action:` accommodates externally-gated landing states.**
+  "oriented-and-awaiting <trigger>" is a valid next action (the legitimate landing
+  state from step 3), not a failure to land.
+- **Trailing-artifact clause (non-optional):** if background span tasks (e.g. the
+  measurement pass) are still in flight at the END of the turn, repeat once: "span
+  artifacts may trail in; the receive itself is closed." The completion line alone
+  does not keep the thread legible — a receiver that HAD emitted it was observed to
+  still leave the user unable to tell whether the receive was done, because span
+  artifacts kept trailing across later turns unannounced.
+- In dev mode, the feedback file quotes the emitted line verbatim (compliance becomes
+  checkable from the file, without transcripts).
+
+Then proceed to the work — starting with the next action the line names (the immediate
+next action from step 3).
 
 ## What NOT to do
 
