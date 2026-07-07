@@ -44,8 +44,9 @@
 - **Marker-emission completeness (N2 receive half, cycle-4).** Every dispositioned
   audit or measurement finding gets its own `[SPAN-CATCH …]` marker at disposition
   time — or an explicit one-line no-marker rationale in the feedback file;
-  `caught_by=` reflects the account itself, never a default. (The sender twin, same
-  wording, lands with cycle-4's PR-D.)
+  the marker's `seam=` (catch) or `caught_by=` (near-miss) reflects the account
+  itself, never a default. (The sender twin, same wording, lands with cycle-4's
+  PR-D.)
 - **Compound-claim decomposition in the step-4 probe (N9 receive half, cycle-4).**
   Compound load-bearing claims split into atomic parts before dispositioning
   defended/inherited — a battery row defends only what its command actually touched.

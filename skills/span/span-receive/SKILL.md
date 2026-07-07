@@ -47,8 +47,9 @@ followed by a grep for the old value across every store touched.
    If neither exists, **fail loudly**: tell the user no span handoff was found for
    this project and stop — do not improvise an orientation from memory alone.
 3. **Mint your run id and mark the run** — AFTER the body is located (previous item)
-   and its `SPAN-RUN:` line has been read THIS session, and before the battery, so
-   early catches can carry it:
+   and you have run `grep 'SPAN-RUN:' <body path>` THIS session (a one-line read just
+   for the mint; the full body opening still happens at item 5), and before the
+   battery, so early catches can carry it:
    ```bash
    _RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
    _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
@@ -338,8 +339,9 @@ project details); only sanitized distillations reach the shipped files via PR.
   this rule closes.
 - **Marker-emission completeness:** Every dispositioned audit or measurement finding
   gets its own `[SPAN-CATCH …]` marker emitted at disposition time — or an explicit
-  one-line no-marker rationale in the feedback file. `caught_by=` reflects what
-  actually caught it per the account itself, never a default. A dispositioned finding
+  one-line no-marker rationale in the feedback file. The marker's `seam=` (on a
+  catch) or `caught_by=` (on a near-miss) reflects what actually caught it per the
+  account itself, never a default. A dispositioned finding
   with no marker is lost telemetry: observed spreads like 8 findings applied vs 6
   markers emitted are how the census undercounts, and a defaulted `caught_by=` was
   observed contradicting its own file's prose account.
@@ -378,7 +380,10 @@ project details); only sanitized distillations reach the shipped files via PR.
   dead on exactly that evidence was observed alive minutes later, dispositioning its
   own findings; the clobber was blocked only by the Edit tool's modified-since-read
   check. Same family as "rows for still-open sessions are provisional," at the file
-  layer.
+  layer. **This probe adds a precondition; it widens nothing:** the fallback's
+  exactly-two-forms scope above is unchanged — appending to a feedback file another
+  session created stays outside the heredoc fallback entirely (it is a maintainer
+  act done from span's own repo, and it takes this same probe first).
 
 Cover: which stores carried what; redundancies; staleness found; gaps; the three-layer
 split in practice; inherited "verified" claims you relayed (or refused to); topology
@@ -401,9 +406,13 @@ SPAN RECEIVE COMPLETE — run=<pasted-run-id>, battery=<matched>/<run>-of-<total
 
 - **The three-part battery headline is the honest one:** `<total>` counts every row in
   the body's battery block, `<run>` the rows actually executed, `<matched>` the rows
-  that matched — a blocked or skipped row is a third state, not a pass, so it lowers
-  `<run>` below `<total>` instead of hiding inside a clean-looking `n/n`. Same counts
-  as the acceptance flip (step 1) — derive once, use in both.
+  whose observed value satisfied the expectation THAT APPLIES TO THIS RECEIVE — a
+  `RECEIVER-TIME` or state-dependent branch IS the applicable expectation, so a row
+  that matched its recalibration branch counts as matched (the recalibration is named
+  in the acceptance parenthetical, not forced into a false mismatch). A blocked or
+  skipped row is a third state, not a pass, so it lowers `<run>` below `<total>`
+  instead of hiding inside a clean-looking `n/n`. Same counts as the acceptance flip
+  (step 1) — derive once, use in both.
 - **`next action:` accommodates externally-gated landing states.**
   "oriented-and-awaiting <trigger>" is a valid next action (the legitimate landing
   state from step 3), not a failure to land.
