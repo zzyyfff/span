@@ -22,7 +22,9 @@ you go, and the pre-/clear cost collapses.
 
 **Time values come from instruments, never from your head (both modes):** every clock
 time, date, or duration that lands in a durable file comes from an instrument **this
-turn**, never from memory or narrative feel. The rule splits by risk (0.5.1 — the
+turn**, never from memory or narrative feel. A duration or delta written into a
+durable file is computed from two instrument-quoted timestamps that both appear in
+the transcript, or omitted — never estimated from feel. The rule splits by risk (0.5.1 — the
 absolutist "never retype" form made every Write-tool body technically non-compliant,
 which erodes the rule where it matters):
 - **Causal/ordering times and ALL durations — shell-appended, no exceptions.** Any time
@@ -211,10 +213,20 @@ for gaming patterns.
      `sender model: unknown — not exposed in context` rather than guessing. The
      `SENDER TRANSCRIPT` breadcrumb (step 1.9) makes this directly cross-checkable:
      `tools/span-cost.py` recovers the true model from that transcript.
-7. Include a **DECIDED / UNDECIDED split** with rationale, a **what-NOT-to-do** section
+7. Include a **DECIDED / UNDECIDED split** with rationale — writing the pending work
+   under it as a **fixed sequence, not a menu** (the receiver who reported zero
+   what-do-I-do-first deliberation had been handed an explicitly ordered list; a menu
+   re-delegates your prioritization to the party with the least context for it) —
+   a **what-NOT-to-do** section
    (negative knowledge is half the value), and a **verification-command battery**
    (3–8 shell commands: `git log -1`, `git worktree list`, computed counts like
-   `ls … | wc -l` — never hand-maintained numbers). The battery checks topology only;
+   `ls … | wc -l` — never hand-maintained numbers). **Reference by content, not by
+   position:** internal cross-references and cross-store pointers alike name the
+   thing and carry a grep-anchor ("the stamp row — grep `COMMITTED`"), never a
+   position, ordinal, line-number pin, or a bare slug no search resolves — a
+   positional reference is a staleness class created at write time (a READ FIRST
+   item pointing at "battery rows 5–6" pointed at the wrong rows by receive time).
+   The battery checks topology only;
    it does not verify content. Battery design rules (each observed earning its keep
    or failing without it):
    - **Never assert absence or a count in prose** — absence claims and written-out
@@ -241,6 +253,28 @@ for gaming patterns.
      two numbers without naming their audiences reads as a self-contradiction at
      receiver-time (observed, same battery: `expect: 3` inline vs "will read 2
      DURING this run" one line up).
+   - **State-dependent expected values.** A row whose expectation names its own
+     recalibration branch — "expect: branch 2 ahead of main; if MERGED: recalibrate,
+     don't alarm" — survives world changes across longer span gaps without false
+     alarms: the RECEIVER-TIME tag covers this run's own future writes; the
+     recalibration branch covers the world's. Caveat for ambient-writable quantities
+     (queues others append to, counts that grow on their own): state the DIRECTION
+     of change, not just a snapshot — "≥28, growing" fails honestly where a bare
+     "28" false-alarms.
+   - **Rows name their checkout, and pre-merge numbers are re-measured post-merge.**
+     A test row run on `main` against a count promised from the feature branch made
+     five "missing" tests nearly read as a regression — any row whose expected value
+     is checkout-dependent states the checkout in the row. And an expectation
+     sourced from a pre-merge measurement is re-measured after the merge before it
+     lands in the body: "the branch was green" and "main is green at N" are
+     different facts.
+   - **Expectation phrasing pre-empts the misread** (one family, four forms):
+     artifact-set rows say "at least these files" or carry explicit OR-branches
+     unless the set is truly closed; expected values are written out, never "same" /
+     "unchanged" (there is nothing for the receiver to diff against); a command with
+     a known misread carries its caveat inline in the row (the disarm-known-traps
+     rule in this list); a count carries the command that computes it (the
+     no-counts-in-prose rule in this list).
    - **Annotate what each command does NOT verify** — a clean `curl` 200 on one page
      *reads* like "pipeline healthy"; one `ls` over one of five claimed files reads
      like all five. Per-claim coverage: if the body claims five files, the battery
@@ -269,7 +303,10 @@ for gaming patterns.
    - **Reserve "functional" for behavior; one trigger per action.** A `curl 200` or an `ls`
      is a *topology* check — call it "functional" only if it exercises real behavior. And give
      **one trigger per pending action**, not a blanket "all clear" gate that releases several
-     at once.
+     at once. The strongest row IS a functional one: a committed, runnable test
+     instrument (the project's test suite, a behavioral harness) as its own battery
+     row upgrades the receive from topology-check to behavior-check (first observed
+     2026-07-03, on Opus 4.8).
    - **Every check names its on-fail action** — `on-fail: LOG` (note and continue) /
      `SURFACE` (tell the user, keep working) / `ASK` (stop for a decision) / `BLOCK`
      (do not proceed) — chosen by what a wrong answer would cost, not by how easy the
@@ -306,6 +343,16 @@ for gaming patterns.
    user's authorization must NAME the exact artifact — the harness permission
    classifier rejects generic approvals ("routine cleanup sounds good" was rejected
    twice in dogfood #1; "delete the branch from phase one" passed).
+   **Destructive-action precheck block (any pending delete / purge / rollback /
+   overwrite, local or remote):** a body that carries a pending destructive action
+   MUST include a precheck block stating (1) the gating caps or limits WITH their
+   numbers — what threshold actually authorizes the action; (2) whether each
+   deadline is coupled to or decoupled from the action — a decoupled deadline read
+   as coupled manufactures false urgency toward an irreversible act; and (3) the
+   verification method at the granularity the decision needs — a coverage check
+   certified at coarser granularity structurally hides exactly the gaps the decision
+   turns on (observed at SEV1: a coverage-certification method whose construction
+   could not surface its own gaps, feeding a pending delete consent).
 
 9. **Transcript breadcrumb (Wave-1 foundation for receiver transcript-lookup).** Record,
    as a `SENDER TRANSCRIPT:` line in the handoff body, the absolute path to THIS session's
@@ -338,15 +385,33 @@ evidence). Mark step 1 complete.*
    - **Fix by search, not by memory** (the same rule step 3.4 applies to audit findings):
      for every fact you changed this session, `grep` for **every** copy of it — the memory
      body, its **MEMORY.md pointer line**, and any CLAUDE.md mention — and update all of
-     them. A fact fixed in one place and left stale in its pointer line is the common
+     them. Grep for the old VALUES being corrected — the superseded sha, count, date —
+     not only state words: a corrected value's stale twin matches no "pending" /
+     "current" token. For low-entropy values (a bare count like `21`, a short date),
+     grep the value TOGETHER with its claim noun or a nearby anchor word — and treat
+     bare-value hits as candidates to read, never as fixes to apply. The copy census:
+     when a fix changes what a durable claim asserts — a factual value or state whose
+     truth conditions moved (sha, count, date, status), not a typo or wording repair —
+     grep that fact's old value across the durable stores this session wrote or
+     corrected (memory bodies, MEMORY.md, CLAUDE.md, README/docs, GH issues, the
+     handoff body — not audit artifacts, feedback files, or code).
+     A fact fixed in one place and left stale in its pointer line is the common
      half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
      actually changed: a gratuitous re-date dirties the tree and can break the clean-tree
      line in your own verification battery.
+   - **The same pass sweeps the SAME FILE for superseded paragraphs.** Append-only
+     editing (an UPDATE line under an old paragraph) generates in-file
+     contradictions: the update is true, and the paragraph above it still asserts
+     the old state. For every file this session corrected by appending, re-read it
+     for earlier prose the append now contradicts — one re-read of a file already
+     open, not a new pass.
    - **Token-grep is not the whole walk.** Also reconcile every MEMORY.md index line's
      *state claim* ("X pending," "currently vY," "N files awaiting") against the
      session's end-state — stale state claims match no known-stale token (observed:
      four stale index lines survived a token-grep de-stale and were caught only by the
-     step-3 audit; the near-miss that motivated this line).
+     step-3 audit; the near-miss that motivated this line). Authoring rule that
+     shrinks the class at its source: mutable counts/states in secondary stores are
+     POINTERS to the canonical store, not copies.
    - **Frontmatter `description:` fields are second copies — reconcile them by name.**
      For every memory file this session touched, re-read its YAML `description:`
      against the body's end-state. A fixed body over an unfixed description is the
@@ -627,7 +692,11 @@ runs apart.
   model_switch: "none"  # or ONE QUOTED line if the session changed models: what
                         # switched, when relative to the steps — keep the whole value
                         # quoted (free text with ": " breaks YAML). Parser run-stamps
-                        # stay whoever SERVED the requests (S7).
+                        # stay whoever SERVED the requests (S7). Addenda appended in
+                        # a later window state their own writing model (or explicitly
+                        # inherit it). model_switch notes record the base model id; a
+                        # harness variant suffix (e.g. [1m]) is noted in the same
+                        # line if present.
   harness: Claude Code
   effort: <session reasoning-effort if your context exposes it, else unknown>
   run_id: <run id from step 0>
@@ -662,6 +731,23 @@ runs apart.
   after the first write — audit findings against the feedback itself, corrections
   applied, post-debrief events. A feedback file without the closing addendum has
   captured the middle of the experience, not the whole of it.
+- **Measurement-pass timing (WHEN one runs; none is required):** a sender-side
+  measurement pass is NOT required by this skill — mandating one is a separate
+  decision with its own cost line (an observed pass costs 31k–90k tokens against a
+  37.9k-token span-start sender median). When a run does launch one, timing is the
+  defect class: a pass launched before the step-5 seal reads a pre-seal snapshot and
+  emits true-at-launch false findings ("fixity manifest missing" — it landed at seal,
+  minutes later). Three legitimate dispositions; pick one explicitly:
+  - **Launch AFTER the step-5 seal** — the default wherever wall-clock allows.
+  - **Deliberately early:** the pass's prompt carries a pre-seal expectation block
+    ("seal artifacts land at step 5 — absence before that is by-design") — the
+    RECEIVER-TIME analog (the battery's `# RECEIVER-TIME expectation:` tag rule)
+    for the measurement layer.
+  - **Defer it into a queued review batch,** with the deferral recorded — a deferral
+    without a recorded disposition is an abandonment.
+  Whichever applies, the end-of-experience addendum's measurement stub is marked
+  `pending measurement` while the pass is in flight or queued, so an auditor can
+  tell in-progress from abandoned.
 - **Embed the evidence.** A feedback file narrating "I verified X / all commands
   matched" without the raw outputs reproduces, at the meta level, exactly the
   marker-substitution failure span exists to prevent — and it makes the file
@@ -751,10 +837,80 @@ after-the-fact update.)
       First `FIXITY-COMMAND` (the runnable line with real absolute paths — the
       receiver reruns it verbatim), then `FIXITY-EXPECTED` (its output now):
       ```bash
-      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | tr -d ' ') path=$f"; done
+      for f in "/abs/path/one" "/abs/path/two"; do echo "sha256=$(shasum -a 256 "$f" | cut -c1-16) size=$(wc -c < "$f" | awk '{print $1}') path=$f"; done
       ```
+      (`awk '{print $1}'` where `tr -d ' '` used to be: the quoted-space argument is
+      the twice-observed transcription-rot point — prefer command text with no
+      quoted argument to lose. And append the blocks to the body with a quoted
+      heredoc — `cat >> <body> <<'EOF' … EOF` — not an `echo` chain: heredoc text
+      lands byte-for-byte, which is the property a4b tests.)
       A receiver-side mismatch means the artifact moved after seal — post-seal drift
       made noticeable instead of silent.
+   a4b. **Fixity self-test — prove the manifest is rerunnable FROM THE BODY TEXT**
+      (seconds; fail closed). The property under test is "rerunnable from the body
+      text," not "ran once in my shell" — the embedded copy is what rots (observed:
+      a sealed body's fixity command had lost the quoted-space argument of
+      `tr -d ' '` in transcription; the receiver's verbatim rerun errored on every
+      file while FIXITY-EXPECTED sat populated from a correct run at authoring
+      time). Extract the FIXITY-COMMAND fenced block from the body file AS
+      WRITTEN — never retype or silently "fix" it in flight — run it, and diff what
+      it prints against the body's FIXITY-EXPECTED block. Guards, all fail-closed:
+      the body must contain exactly ONE FIXITY-COMMAND and ONE FIXITY-EXPECTED
+      block — zero or multiple is itself a seal-blocking finding (which copy would
+      the receiver rerun?); the extracted text runs non-interactively, stdin
+      closed, under a short timeout:
+      ```bash
+      _BODY="<absolute path to the handoff body>"   # paste it — shells don't persist
+      _CN=$(grep -c '^FIXITY-COMMAND[: ]' "$_BODY"); _EN=$(grep -c '^FIXITY-EXPECTED[ (:]' "$_BODY")
+      awk '/^FIXITY-COMMAND[: ]/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-selftest.sh"
+      awk '/^FIXITY-EXPECTED[ (:]/{hunt=1} hunt&&/^```/{n++;next} n==1{print} n==2{exit}' "$_BODY" > "$_AUDIT_DIR/fixity-expected.txt"
+      if [ "$_CN" != "1" ] || [ "$_EN" != "1" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — need exactly one FIXITY-COMMAND and one FIXITY-EXPECTED, found $_CN/$_EN — seal BLOCKED"
+      elif [ ! -s "$_AUDIT_DIR/fixity-selftest.sh" ] || [ ! -s "$_AUDIT_DIR/fixity-expected.txt" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — extracted an empty block (fence drift?) — seal BLOCKED"
+      elif grep -qvE '^sha256=[0-9a-f]{16} size=[0-9]+ path=/' "$_AUDIT_DIR/fixity-expected.txt"; then
+        echo "FIXITY-SELF-TEST: FAIL — FIXITY-EXPECTED has lines outside the manifest shape (sha256= size= path=) — seal BLOCKED"
+      elif ! timeout 60 sh "$_AUDIT_DIR/fixity-selftest.sh" </dev/null \
+             > "$_AUDIT_DIR/fixity-selftest.out" 2> "$_AUDIT_DIR/fixity-selftest.err"; then
+        echo "FIXITY-SELF-TEST: FAIL — command exited non-zero or timed out — seal BLOCKED"
+      elif [ -s "$_AUDIT_DIR/fixity-selftest.err" ]; then
+        echo "FIXITY-SELF-TEST: FAIL — non-empty stderr — seal BLOCKED"
+      elif ! diff "$_AUDIT_DIR/fixity-expected.txt" "$_AUDIT_DIR/fixity-selftest.out"; then
+        echo "FIXITY-SELF-TEST: FAIL — output differs from FIXITY-EXPECTED — seal BLOCKED"
+      else
+        echo "FIXITY-SELF-TEST: PASS"
+      fi
+      ```
+      Every branch of that chain gates the PASS line — the guard counts, the
+      empty-extraction check, the exit status (a timeout is a failure), stderr,
+      and the diff; nothing reaches PASS by printing plausible lines.
+      ANY stdout diff or non-empty stderr BLOCKS the seal and is triaged:
+      transcription rot is the observed class, but a referenced file changing or
+      disappearing, or a stale FIXITY-EXPECTED, produce the same signal — fix the
+      body (or the manifest) and re-test before sealing. Body fixes from this test
+      land BEFORE a5, preserving manifest-first / sweep-last. The manifest command
+      shape is read-only by construction (`shasum`/`wc` over absolute paths); do
+      NOT generalize this self-test to executing any other body block.
+   a4c. **Seal completeness reconciliation** (mechanical; fixes land before a5).
+      Two greps and one bounded walk over the artifacts being sealed:
+      - **Unfilled placeholders:** grep the feedback file (dev mode) and the body
+        for placeholder text — "To be appended", "TBD", and any `pending
+        measurement` stub whose pass is neither in flight nor queued with a
+        recorded disposition (step 4's timing rule). A stub past its window is an
+        abandonment wearing a progress marker.
+      - **Unbacked "embedded above" references:** every "embedded above" / "shown
+        above" must resolve to an actual embed in the same file — a sealed file
+        claiming evidence "embedded above" that nothing above contains is the
+        marker-substitution failure in miniature (both classes observed in one
+        sealed feedback file).
+      - **PENDING artifact-set walk (scoped):** for each PENDING item in the body,
+        walk its artifact SET against THIS SESSION'S OWN events only — did anything
+        this session touched (edits, commits, moves, deletions) change what the
+        item's artifact list names? The world's ambient changes are the receiver's
+        battery's job; your own are yours.
+      Each hit is filled, corrected, or converted to an explicit
+      deferral-with-trigger before the "Mark step 5 complete" write (item b
+      below) releases the Stop gate.
    a5. **Subsequent-events sweep — LAST body-facing check.** Anything modified AFTER
       the audits committed is unaudited:
       ```bash
@@ -764,8 +920,8 @@ after-the-fact update.)
       that one is expected; anything ELSE is the finding: re-check it (and its
       battery row) or say in the body why it's fine. Audit-fix commits staling the
       just-written battery is a known loop — this sweep is its backstop. Order is
-      load-bearing: manifest first, sweep last, so no body mutation happens after
-      the sweep that claims to be the backstop.
+      load-bearing: manifest first, self-test next, sweep last, so no body mutation
+      happens after the sweep that claims to be the backstop.
    a6. **Turnover-timing warn (not a block):** if the tree holds uncommitted changes
       or the ledger has in-flight items, say so in the seal line — "sealed, with N
       uncommitted files / M in-flight items the receiver inherits mid-evolution" — a
@@ -818,3 +974,6 @@ line at 1c is the message the user must be able to act on safely without reading
   committed artifact (header + trailer + content, renamed from `.tmp`) counts.
 - Do not type a clock time, date, or duration into a durable file from memory — the
   shell appends time values (see the instrument-time rule above step 0).
+- Do not reference by position in a durable store — "rows 5–6", "the third bullet",
+  a bare line number or an unresolvable slug: name the target and give it a
+  grep-anchor (the reference-by-content rule in the body-writing guidance).
