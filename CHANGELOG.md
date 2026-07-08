@@ -64,6 +64,51 @@
   mid-session switch (144-row census, 0 multi-model run windows; PR #25 comment
   thread). A materially mid-run switch (models dict >1 key) is a noted rare exception
   that gets a deeper look when it first occurs. S7/§5.1 closed.
+- **Receiver completion signal (S1+N6, cycle-4).** `/span-receive` step 5 now closes
+  with a mandated terminal line, emitted before any downstream work:
+  `SPAN RECEIVE COMPLETE — run=<id>, battery=<matched>/<run>-of-<total>, next action: <one line>`.
+  The three-part battery headline makes a blocked or skipped row a visible third
+  state, never a pass (a `battery=5/5` over a 6-row battery read as a full pass in
+  the field); `next action:` admits externally-gated landing states
+  ("oriented-and-awaiting <trigger>"); and a NON-OPTIONAL end-of-turn repeat — "span
+  artifacts may trail in; the receive itself is closed" — covers trailing background
+  span tasks, the load-bearing half per the second live user report (a receiver that
+  HAD emitted the line still left the thread illegible). Dev-mode feedback files
+  quote the emitted line verbatim. The step-1.7 acceptance flip's battery argument
+  uses the same headline — one format, one source of truth. The close block is
+  deliberately unnumbered (the literal "sanctioned by /span-receive step 5" string
+  embeds the step number).
+- **Acceptance helper prints the exact `ACCEPTANCE:` line it wrote (N3, SEV1-closer,
+  cycle-4).** The flip helper's old confirmation ("acceptance flipped") omitted the
+  written line — the blank a receiver was observed filling with a fabricated
+  timestamp in a durable file. The writer now pastes the echoed line, never retypes.
+  Companion rule in the time-from-instruments preamble: a duration or delta written
+  into a durable file is computed from two instrument-quoted timestamps that both
+  appear in the transcript, or omitted — never estimated from feel. (The identical
+  twin sentence lands in span-start with cycle-4's sender PR.)
+- **SPAN-META mint ordering (N10, cycle-4).** The receive mint is explicitly ordered
+  AFTER the handoff body is located and its `SPAN-RUN:` line read this session —
+  `links=` never carries a placeholder (a mint batched ahead of the body read was
+  observed to seal `links=PENDING` into the marker).
+- **Concurrent-writer liveness probe (N4, cycle-4).** Before appending to a feedback
+  file the session did not create: fresh mtime check immediately before the write;
+  "process exited + artifact incomplete" does not imply the session is dead. The
+  founding near-miss was contained by the Edit tool's modified-since-read check —
+  this codifies the protocol for the heredoc-append path that check does not cover.
+- **Marker-emission completeness (N2 receive half, cycle-4).** Every dispositioned
+  audit or measurement finding gets its own `[SPAN-CATCH …]` marker at disposition
+  time — or an explicit one-line no-marker rationale in the feedback file;
+  the marker's `seam=` (catch) or `caught_by=` (near-miss) reflects the account
+  itself, never a default. (The sender twin, same wording, lands with cycle-4's
+  PR-D.)
+- **Compound-claim decomposition in the step-4 probe (N9 receive half, cycle-4).**
+  Compound load-bearing claims split into atomic parts before dispositioning
+  defended/inherited — a battery row defends only what its command actually touched.
+- **S7 refinements (cycle-4).** The `model_switch` template comment now states that
+  addenda appended in a later window state (or explicitly inherit) their own writing
+  model, and that a harness variant suffix (e.g. `[1m]`) is noted in the same line as
+  the base model id. (The span-start twin comment gets the identical sentences in
+  cycle-4's sender PR.)
 
 ### Docs
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
