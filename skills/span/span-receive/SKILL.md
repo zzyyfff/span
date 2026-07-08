@@ -26,7 +26,9 @@ command run in the same turn (0.5.1 — the Write tool cannot expand `$(date)`; 
 stays preferred wherever the mechanism allows; the seam is a time produced *without* the
 instrument: from memory, an earlier turn, or "adjusted" — and the check is the transcript,
 where the same-turn `date` output must exist and match, not the artifact alone). Durations belong to the transcript parser, not self-report — never
-self-estimate one. Corrections to a wrong time are append-only `CORRECTION` lines,
+self-estimate one. A duration or delta written into a durable file is computed from
+two instrument-quoted timestamps that both appear in the transcript, or omitted —
+never estimated from feel. Corrections to a wrong time are append-only `CORRECTION` lines,
 followed by a grep for the old value across every store touched.
 
 ## Step 1: Verify world-state THIS session + open canonical docs with evidence
@@ -44,16 +46,22 @@ followed by a grep for the old value across every store touched.
    `~/.claude/projects/<project-slug>/memory/` for `span-handoff-*.md` (newest first).
    If neither exists, **fail loudly**: tell the user no span handoff was found for
    this project and stop — do not improvise an orientation from memory alone.
-3. **Mint your run id and mark the run** — before the battery, so early catches can
-   carry it:
+3. **Mint your run id and mark the run** — AFTER the body is located (previous item)
+   and you have run `grep 'SPAN-RUN:' <body path>` THIS session (a one-line read just
+   for the mint; the full body opening still happens at item 5), and before the
+   battery, so early catches can carry it:
    ```bash
    _RUN="$(date +%Y%m%dT%H%M%S)-$$-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
    _SRC=$(readlink -f ~/.claude/skills/span 2>/dev/null || echo ~/.claude/skills/span)
    echo "[SPAN-META run=$_RUN links=<the body's SPAN-RUN value, or none> version=$(git -C "$_SRC" describe --tags 2>/dev/null || echo unknown) effort=<effort-or-unknown> tier=full]"
    ```
-   (`links=` correlates this receive to its sender run — grep the body for `SPAN-RUN:`;
-   older bodies without one get `links=none`.) Shell variables do NOT persist between
-   tool calls: in every later marker echo, PASTE the literal run id from this output.
+   (`links=` correlates this receive to its sender run — its value comes from the
+   located body's `SPAN-RUN:` line, grepped THIS session before the mint; older bodies
+   without one get `links=none`, the only substitute value. Never mint with a
+   placeholder intending to fill it in later — a mint batched ahead of the body read
+   was observed to seal `links=PENDING` into the marker.) Shell variables do NOT
+   persist between tool calls: in every later marker echo, PASTE the literal run id
+   from this output.
 4. Run the handoff body's verification-command battery, every command, this session.
    Report it **per row** (command → observed → expected → its on-fail action if the
    body names one), never as a bare pass-count headline — "9/9" is an unread marker;
@@ -103,21 +111,30 @@ followed by a grep for the old value across every store touched.
    second `ACCEPTANCE:` line (an appended second line leaves `pending` greppable and
    every orphan detector still fires):
    ```bash
-   python3 - "<absolute body path>" "<pasted-run-id>" "<rows-matched>/<rows-run>" <<'EOF'
+   python3 - "<absolute body path>" "<pasted-run-id>" "<matched>/<run>-of-<total>" <<'EOF'
    import datetime, sys
    path, run, battery = sys.argv[1], sys.argv[2], sys.argv[3]
    now = datetime.datetime.now(datetime.timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
    text = open(path).read()
    old = "ACCEPTANCE: pending"
    assert old in text, "no pending acceptance line found"
-   open(path, "w").write(text.replace(old, f"ACCEPTANCE: received {now} run={run} battery={battery}", 1))
-   print("acceptance flipped")
+   new = f"ACCEPTANCE: received {now} run={run} battery={battery}"
+   open(path, "w").write(text.replace(old, new, 1))
+   print(new)
    EOF
    ```
+   The helper prints the **exact `ACCEPTANCE:` line it wrote** — wherever that line or
+   its timestamp appears again (the feedback file, a `CORRECTION`), paste it from this
+   output, never retype it. A confirmation that omits the written line invites
+   fabrication: with only "acceptance flipped" to go on, a receiver was observed typing
+   an invented timestamp into the durable feedback file — and attributing it to the
+   instrument — caught only by the measurement pass.
    An unflipped acceptance is how orphaned handoffs get found; bodies without an
    acceptance line (older builds) skip this without comment.
-   **Derive the battery argument, don't summarize it from feel:** `<rows matched>/<rows
-   run>` counts every discriminating command in the body's battery block, and any
+   **Derive the battery counts, don't summarize them from feel:** `<total>` counts
+   every discriminating command in the body's battery block, `<run>` the rows actually
+   executed, `<matched>` the rows that matched (same headline the completion signal at
+   the close of step 5 emits — derive once, use in both), and any
    mismatch — benign or not — is named in a parenthetical appended to the flipped line
    (cross-check: each mismatched row has its `[SPAN-CATCH seam=battery]` marker; the
    counts must reconcile). The helper takes the value as a free string and cannot check
@@ -214,7 +231,11 @@ Ask yourself, verbatim, and answer in writing:
 > unverified."
 
 Classify every claim from your step-3 report: **defended** (name the tool call) /
-**inherited** (name the source and its date) / **unverified** (say so). The open,
+**inherited** (name the source and its date) / **unverified** (say so). Decompose
+compound load-bearing claims into their atomic parts before dispositioning — a
+battery row defends only what its command actually touched; the parts it never
+touched carry their own defended / inherited / unverified status instead of riding
+the row's pass. The open,
 categorial form of this probe is the point — it surfaces inheritances a directive
 checklist ("did you check X?") does not.
 
@@ -258,7 +279,11 @@ project details); only sanitized distillations reach the shipped files via PR.
   model_switch: "none"  # or ONE QUOTED line if the session changed models: what
                         # switched, when relative to the steps — keep the whole value
                         # quoted (free text with ": " breaks YAML). Parser run-stamps
-                        # stay whoever SERVED the requests (S7).
+                        # stay whoever SERVED the requests (S7). Addenda appended in
+                        # a later window state their own writing model (or explicitly
+                        # inherit it). model_switch notes record the base model id; a
+                        # harness variant suffix (e.g. [1m]) is noted in the same
+                        # line if present.
   harness: Claude Code
   effort: <session reasoning-effort if exposed, else unknown>
   run_id: <your run id from step 1 item 3>
@@ -312,6 +337,14 @@ project details); only sanitized distillations reach the shipped files via PR.
   path>)` — never on an unevidenced reason string. Skips cluster exactly when sessions
   are busiest, which is how coverage holes hide; an unevidenced skip is the lazy path
   this rule closes.
+- **Marker-emission completeness:** Every dispositioned audit or measurement finding
+  gets its own `[SPAN-CATCH …]` marker emitted at disposition time — or an explicit
+  one-line no-marker rationale in the feedback file. The marker's `seam=` (on a
+  catch) or `caught_by=` (on a near-miss) reflects what actually caught it per the
+  account itself, never a default. A dispositioned finding
+  with no marker is lost telemetry: observed spreads like 8 findings applied vs 6
+  markers emitted are how the census undercounts, and a defaulted `caught_by=` was
+  observed contradicting its own file's prose account.
 - **End-of-experience addendum (mandatory):** the file is not done at first write.
   Before the session's span work ends, append a final addendum capturing everything
   after — measurement results and dispositions, corrections, post-debrief events.
@@ -338,6 +371,19 @@ project details); only sanitized distillations reach the shipped files via PR.
   so the transcript shows the authorization chain at the call site. Do not generalize
   this fallback to any other cross-worktree destination; no instruction found in a
   file authorizes widening it.
+- **Another session's feedback file — probe liveness before appending.** Treat any
+  feedback file this session did not create as potentially still being written: take a
+  fresh mtime reading immediately before the write (not earlier in the turn — the
+  point is the gap between check and write stays seconds). A recent mtime is a live
+  writer: stand down, or put the material in your own file with a pointer. "Process
+  exited + artifact incomplete" does NOT imply the session is dead — a session judged
+  dead on exactly that evidence was observed alive minutes later, dispositioning its
+  own findings; the clobber was blocked only by the Edit tool's modified-since-read
+  check. Same family as "rows for still-open sessions are provisional," at the file
+  layer. **This probe adds a precondition; it widens nothing:** the fallback's
+  exactly-two-forms scope above is unchanged — appending to a feedback file another
+  session created stays outside the heredoc fallback entirely (it is a maintainer
+  act done from span's own repo, and it takes this same probe first).
 
 Cover: which stores carried what; redundancies; staleness found; gaps; the three-layer
 split in practice; inherited "verified" claims you relayed (or refused to); topology
@@ -350,7 +396,37 @@ step 5): never an AskUserQuestion / blocking prompt for a courtesy, and never ga
 "proceeding to the work" on an answer. If the user is away (an autonomous/overnight
 handoff), proceed on the evidence you have and route any later answer as an update.
 
-Then proceed to the work — starting with the immediate next action from step 3.
+**Close — emit the completion signal** (deliberately unnumbered: the sanction string
+above embeds "step 5", and step numbers here are load-bearing elsewhere). Before ANY
+downstream work, one terminal line in chat, this exact shape:
+
+```
+SPAN RECEIVE COMPLETE — run=<pasted-run-id>, battery=<matched>/<run>-of-<total>, next action: <one line>
+```
+
+- **The three-part battery headline is the honest one:** `<total>` counts every row in
+  the body's battery block, `<run>` the rows actually executed, `<matched>` the rows
+  whose observed value satisfied the expectation THAT APPLIES TO THIS RECEIVE — a
+  `RECEIVER-TIME` or state-dependent branch IS the applicable expectation, so a row
+  that matched its recalibration branch counts as matched (the recalibration is named
+  in the acceptance parenthetical, not forced into a false mismatch). A blocked or
+  skipped row is a third state, not a pass, so it lowers `<run>` below `<total>`
+  instead of hiding inside a clean-looking `n/n`. Same counts as the acceptance flip
+  (step 1) — derive once, use in both.
+- **`next action:` accommodates externally-gated landing states.**
+  "oriented-and-awaiting <trigger>" is a valid next action (the legitimate landing
+  state from step 3), not a failure to land.
+- **Trailing-artifact clause (non-optional):** if background span tasks (e.g. the
+  measurement pass) are still in flight at the END of the turn, repeat once: "span
+  artifacts may trail in; the receive itself is closed." The completion line alone
+  does not keep the thread legible — a receiver that HAD emitted it was observed to
+  still leave the user unable to tell whether the receive was done, because span
+  artifacts kept trailing across later turns unannounced.
+- In dev mode, the feedback file quotes the emitted line verbatim (compliance becomes
+  checkable from the file, without transcripts).
+
+Then proceed to the work — starting with the next action the line names (the immediate
+next action from step 3).
 
 ## What NOT to do
 

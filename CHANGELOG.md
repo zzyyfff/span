@@ -2,7 +2,61 @@
 
 ## Unreleased
 
+### Fixed
+- **Catch/near-miss double-count (P0; parser v2.1 → v2.2 together with the parser
+  entries below).** One marker emission surfaces up to 4× per session: the echo's
+  command string (`run=` often unexpanded), its expanded tool_result, and re-injections
+  when the feedback file that embeds the marker verbatim (by mandate) is written and
+  read back. v2.1's (raw, target) dedup collapsed only byte-identical copies, so the
+  unexpanded-command/expanded-result twin pair counted the same catch TWICE — the
+  affected history rows carried every catch exactly ×2 (seam=probe pairs doubled the
+  same way). Mechanism attributed from the run 20260704T100439 transcript BEFORE
+  building (judge-panel requirement). v2.2 dedups session-wide on normalized content
+  (attributed run + seam/class/caught_by + would), preferring the expanded,
+  run-id-joined occurrence as authoritative (real `marker_run_id`, no spurious
+  unexpanded-run warning). Deliberately NOT keyed on (seam,class) alone — that is
+  lossy; two genuine same-class catches with different `would=` both survive
+  (regression-pinned, alongside ×2 and ×4 collapse fixtures).
+
 ### Added
+- **Refresh-aware `--append-history` (S2, parser).** A history row is a snapshot, but
+  its transcript keeps growing — the blind key filter preserved a mid-flight
+  2.4min/0-catch capture over the true 30.2min/6-catch row (truncated-capture
+  shadowing, 2026-07-06) and kept the 2026-07-03 receive row at `catch_count: 0` after
+  its session emitted the catch (post-append marker growth). Same-key rows now compare
+  on MATERIAL fields — truncation status (new `is_truncated()` over the exact
+  truncation warning, string unchanged and now single-sourced), catch/near-miss
+  counts, wall/unattended seconds, token totals, plus the identity fields
+  `run_id`/`link_run_id`/`effort`/`tier` — and refresh in place in BOTH directions
+  (counts legitimately SHRINK under a corrected parser, not just grow; own test).
+  The one never-downgrade rule is scoped strictly to truncation: a stored complete
+  row is never replaced by a mid-flight capture, refusal printed. One backup per
+  invocation + temp-file/atomic-rename rewrite (the `--rebuild-history` mechanism);
+  warning REWORDING alone never refreshes (material fields only — S8-proof). The
+  extracted module-level `append_history()` replaces main()'s inline block. Docstring
+  (= `--help`) gains the two cautions: do not scan while a span run is live; rows for
+  still-open sessions are provisional until the session ends.
+- **Most-complete META wins (F7, parser).** A later SPAN-META carrying a real
+  `links=` id now beats an earlier `links=PENDING` (a placeholder the template test
+  cannot catch — no `$`, no `<`) instead of losing to first-arrival; ties keep the
+  v2.1 channel-then-earliest order. The identity-field material compare above is what
+  lets this fix reach already-stored rows via append rather than only via
+  `--rebuild-history`.
+- **Untimed-timestamp warning triage (S8, parser).** "N event(s) in window had no
+  usable timestamp" fired on ~every run (142 normalized occurrences over the 142-row
+  census) for events that are 100% non-temporal harness metadata — volume that trains
+  readers to skip the one channel a real warning needs. New allowlist
+  `NON_TEMPORAL_TYPES` = {custom-title, mode, last-prompt, file-history-snapshot}
+  (provenance: the 07-02 release investigation, prep-brief §7); additive row fields
+  `untimed_events` + `untimed_by_type` (schema_version stays 2); the per-run warning
+  now fires ONLY when a non-allowlisted type appears (typeless events count as `?`
+  and can never pass — unknown types fail loud; that loud-path test was the merge
+  condition), with one scan-level summary line over the allowlisted counts in text
+  output. Truncation and identity-loss warnings untouched.
+- Tests: 110 assertions (was 71; both counts from the suite's own PASS counter) —
+  ×2/×4 dedup-collapse and same-class-preservation fixtures, the S2 spec's five
+  refresh cases plus count-shrink/identity/one-backup, F7 ranking, and the S8
+  quiet/loud/summary paths.
 - **`model_switch` feedback front-matter line (S7, CEO-decided 2026-07-07).** Both
   skill templates gain one optional line recording session-level model switches
   ("what switched, when relative to the steps"). Parser run-stamps are unchanged and
@@ -55,6 +109,51 @@
   appended in a later window state their own writing model (or explicitly inherit
   it); model_switch notes record the base model id with any harness variant suffix
   (e.g. `[1m]`) noted in the same line. Receive-side twin comment pending sync.
+- **Receiver completion signal (S1+N6, cycle-4).** `/span-receive` step 5 now closes
+  with a mandated terminal line, emitted before any downstream work:
+  `SPAN RECEIVE COMPLETE — run=<id>, battery=<matched>/<run>-of-<total>, next action: <one line>`.
+  The three-part battery headline makes a blocked or skipped row a visible third
+  state, never a pass (a `battery=5/5` over a 6-row battery read as a full pass in
+  the field); `next action:` admits externally-gated landing states
+  ("oriented-and-awaiting <trigger>"); and a NON-OPTIONAL end-of-turn repeat — "span
+  artifacts may trail in; the receive itself is closed" — covers trailing background
+  span tasks, the load-bearing half per the second live user report (a receiver that
+  HAD emitted the line still left the thread illegible). Dev-mode feedback files
+  quote the emitted line verbatim. The step-1.7 acceptance flip's battery argument
+  uses the same headline — one format, one source of truth. The close block is
+  deliberately unnumbered (the literal "sanctioned by /span-receive step 5" string
+  embeds the step number).
+- **Acceptance helper prints the exact `ACCEPTANCE:` line it wrote (N3, SEV1-closer,
+  cycle-4).** The flip helper's old confirmation ("acceptance flipped") omitted the
+  written line — the blank a receiver was observed filling with a fabricated
+  timestamp in a durable file. The writer now pastes the echoed line, never retypes.
+  Companion rule in the time-from-instruments preamble: a duration or delta written
+  into a durable file is computed from two instrument-quoted timestamps that both
+  appear in the transcript, or omitted — never estimated from feel. (The identical
+  twin sentence lands in span-start with cycle-4's sender PR.)
+- **SPAN-META mint ordering (N10, cycle-4).** The receive mint is explicitly ordered
+  AFTER the handoff body is located and its `SPAN-RUN:` line read this session —
+  `links=` never carries a placeholder (a mint batched ahead of the body read was
+  observed to seal `links=PENDING` into the marker).
+- **Concurrent-writer liveness probe (N4, cycle-4).** Before appending to a feedback
+  file the session did not create: fresh mtime check immediately before the write;
+  "process exited + artifact incomplete" does not imply the session is dead. The
+  founding near-miss was contained by the Edit tool's modified-since-read check —
+  this codifies the protocol for the heredoc-append path that check does not cover.
+- **Marker-emission completeness (N2 receive half, cycle-4).** Every dispositioned
+  audit or measurement finding gets its own `[SPAN-CATCH …]` marker at disposition
+  time — or an explicit one-line no-marker rationale in the feedback file;
+  the marker's `seam=` (catch) or `caught_by=` (near-miss) reflects the account
+  itself, never a default. (The sender twin, same wording, lands with cycle-4's
+  PR-D.)
+- **Compound-claim decomposition in the step-4 probe (N9 receive half, cycle-4).**
+  Compound load-bearing claims split into atomic parts before dispositioning
+  defended/inherited — a battery row defends only what its command actually touched.
+- **S7 refinements (cycle-4).** The `model_switch` template comment now states that
+  addenda appended in a later window state (or explicitly inherit) their own writing
+  model, and that a harness variant suffix (e.g. `[1m]`) is noted in the same line as
+  the base model id. (The span-start twin comment gets the identical sentences in
+  cycle-4's sender PR.)
 
 ### Docs
 - **S10 spec candidate merged** (PR #26, docs-only): seal-time self-test that the
