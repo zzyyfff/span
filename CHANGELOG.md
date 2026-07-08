@@ -109,6 +109,17 @@
   appended in a later window state their own writing model (or explicitly inherit
   it); model_switch notes record the base model id with any harness variant suffix
   (e.g. `[1m]`) noted in the same line. Receive-side twin comment pending sync.
+- **N5 — de-stale hardening, folded into the existing step-2 pass (span-start; no
+  new passes).** The step-2 grep list gains the old VALUES being corrected (shas,
+  counts, dates — not just state words); the same pass sweeps the same file being
+  edited for superseded paragraphs left contradicting an appended update; a copy
+  census fires only when a fix changes a value; one authoring line: mutable
+  counts/states in secondary stores are POINTERS to the canonical store, not
+  copies. Cost: model-attention added to every span-start step 2 — the post-merge
+  rescan measures the delta. The de-stale structural-redesign question
+  (cycle4-prep-brief, "De-stale structural redesign" item) stays armed with the
+  corrected trigger: the **stale-index-state-claim class** recurs after this
+  hardening ships.
 - **Receiver completion signal (S1+N6, cycle-4).** `/span-receive` step 5 now closes
   with a mandated terminal line, emitted before any downstream work:
   `SPAN RECEIVE COMPLETE — run=<id>, battery=<matched>/<run>-of-<total>, next action: <one line>`.
