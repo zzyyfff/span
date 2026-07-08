@@ -385,15 +385,33 @@ evidence). Mark step 1 complete.*
    - **Fix by search, not by memory** (the same rule step 3.4 applies to audit findings):
      for every fact you changed this session, `grep` for **every** copy of it — the memory
      body, its **MEMORY.md pointer line**, and any CLAUDE.md mention — and update all of
-     them. A fact fixed in one place and left stale in its pointer line is the common
+     them. Grep for the old VALUES being corrected — the superseded sha, count, date —
+     not only state words: a corrected value's stale twin matches no "pending" /
+     "current" token. For low-entropy values (a bare count like `21`, a short date),
+     grep the value TOGETHER with its claim noun or a nearby anchor word — and treat
+     bare-value hits as candidates to read, never as fixes to apply. The copy census:
+     when a fix changes what a durable claim asserts — a factual value or state whose
+     truth conditions moved (sha, count, date, status), not a typo or wording repair —
+     grep that fact's old value across the durable stores this session wrote or
+     corrected (memory bodies, MEMORY.md, CLAUDE.md, README/docs, GH issues, the
+     handoff body — not audit artifacts, feedback files, or code).
+     A fact fixed in one place and left stale in its pointer line is the common
      half-fix. Do NOT bump a "current as of <date>" stamp unless the underlying state
      actually changed: a gratuitous re-date dirties the tree and can break the clean-tree
      line in your own verification battery.
+   - **The same pass sweeps the SAME FILE for superseded paragraphs.** Append-only
+     editing (an UPDATE line under an old paragraph) generates in-file
+     contradictions: the update is true, and the paragraph above it still asserts
+     the old state. For every file this session corrected by appending, re-read it
+     for earlier prose the append now contradicts — one re-read of a file already
+     open, not a new pass.
    - **Token-grep is not the whole walk.** Also reconcile every MEMORY.md index line's
      *state claim* ("X pending," "currently vY," "N files awaiting") against the
      session's end-state — stale state claims match no known-stale token (observed:
      four stale index lines survived a token-grep de-stale and were caught only by the
-     step-3 audit; the near-miss that motivated this line).
+     step-3 audit; the near-miss that motivated this line). Authoring rule that
+     shrinks the class at its source: mutable counts/states in secondary stores are
+     POINTERS to the canonical store, not copies.
    - **Frontmatter `description:` fields are second copies — reconcile them by name.**
      For every memory file this session touched, re-read its YAML `description:`
      against the body's end-state. A fixed body over an unfixed description is the
