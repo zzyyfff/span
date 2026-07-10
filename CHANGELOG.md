@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 — 2026-07-10 — review cycle 4 · instrument integrity (parser v2.2) · authoring + seal completeness
+
+Cycle 4's full intake: a 28-file corpus review (plus the accumulated instrumented history)
+distilled through a fresh-context fan-out, adjudicated by a three-judge design panel, built
+across five PRs, and cross-model reviewed to merge on every branch. Two SEV1 classes surfaced
+in the corpus — a false-certification feeding a delete consent, and a fabricated acceptance
+timestamp — each caught ONLY by the optional/fresh-context layers, which settled the cycle's
+central question: no seam or battery trim this cycle, since the trimmable layers are exactly the
+ones that caught the SEV1s. A P0 parser defect (catch/near-miss double-count) was found in
+critique and attributed from a real transcript before building. Skill mechanisms (S1–S10) and
+instrument integrity (parser v2.2) ship together; the full test suite is **120 assertions**
+(re-derived from the suite's own PASS counter). Review + decisions: `docs/cycle4-review.md`.
+Merging did not ship this — the live install becomes v0.5.3 via the release-worktree checkout.
 
 ### Fixed
 - **Catch/near-miss double-count (P0; parser v2.1 → v2.2 together with the parser
@@ -76,7 +88,9 @@
   and can never pass — unknown types fail loud; that loud-path test was the merge
   condition), with one scan-level summary line over the allowlisted counts in text
   output. Truncation and identity-loss warnings untouched.
-- Tests: 110 assertions (was 71; both counts from the suite's own PASS counter) —
+- Tests: 110 assertions from this parser PR (was 71; both counts from the suite's own
+  PASS counter); the full suite reaches **120** once the receive/authoring/manifest PRs
+  below add theirs —
   ×2/×4 dedup-collapse and same-class-preservation fixtures, the S2 spec's five
   refresh cases plus count-shrink/identity/one-backup, F7 ranking, and the S8
   quiet/loud/summary paths.
