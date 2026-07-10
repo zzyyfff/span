@@ -336,8 +336,8 @@ median; **token-heavy** = ≥30% of the paying role's token median.
 | PR-D: failure-modes rows 29–32 | zero (reference doc) | none | doctrine durability |
 | N5 de-stale hardening | model-minutes, marginal by design | every sender at step 2 | dominant staleness family (36/82) — measured at the post-merge rescan |
 
-Net text delta measured on-branch: span-receive **364 → 431 lines (+67), 3,675 → 4,389
-words (+714)**. span-start's net delta across PR-C/PR-D/N5 is not yet totaled — it is
+Net text delta measured on-branch: span-receive **364 → 440 lines (+76), 3,675 → 4,506
+words (+831)** (baseline `e84bdd7`, final `128946f`). span-start's net delta across PR-C/PR-D/N5 is not yet totaled — it is
 part of the gated post-merge rescan, which also restates every catch/near-miss census
 against the corrected parser and freezes the true pre-0.5.3-vs-post-0.5.3 per-step
 comparison. **No mechanism in this cycle shipped without a recorded cost line** — the

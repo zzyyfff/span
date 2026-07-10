@@ -88,7 +88,9 @@ Merging did not ship this — the live install becomes v0.5.3 via the release-wo
   and can never pass — unknown types fail loud; that loud-path test was the merge
   condition), with one scan-level summary line over the allowlisted counts in text
   output. Truncation and identity-loss warnings untouched.
-- Tests: 110 assertions (was 71; both counts from the suite's own PASS counter) —
+- Tests: 110 assertions from this parser PR (was 71; both counts from the suite's own
+  PASS counter); the full suite reaches **120** once the receive/authoring/manifest PRs
+  below add theirs —
   ×2/×4 dedup-collapse and same-class-preservation fixtures, the S2 spec's five
   refresh cases plus count-shrink/identity/one-backup, F7 ranking, and the S8
   quiet/loud/summary paths.
