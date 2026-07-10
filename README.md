@@ -6,7 +6,7 @@ The problem: when you `/clear` or compact a long session, the agent forgets ever
 
 Span brackets that boundary with structural defenses. `/span-start` (before the clear) routes the session's facts into durable files, re-freshens the docs the next session will read first, and has the result adversarially audited by two independent reviewers. `/span-receive` (after the clear) refuses to trust any of it until it re-verifies the world *this* session, with every claim classed by its actual evidence — verified now, inherited, or unverified — never laundered together.
 
-> **Status: v0.5.2** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (124 runs at the 2026-07-02 rebuild, 109 feedback files, 3 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle3-review.md`](docs/cycle3-review.md).
+> **Status: v0.5.3** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (173 runs at the 2026-07-10 rebuild, 154 feedback files, 4 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle4-review.md`](docs/cycle4-review.md).
 
 ## What ships
 
@@ -36,7 +36,7 @@ The release worktree decouples them: merging is not shipping; checking out a rel
 git clone https://github.com/zzyyfff/span && cd span
 
 # one-time: a second checkout of this repo, pinned (detached) to the release tag
-git worktree add --detach ../span-release v0.5.2
+git worktree add --detach ../span-release v0.5.3
 
 # skill links point at the RELEASE worktree
 mkdir -p ~/.claude/skills/span-start ~/.claude/skills/span-receive
@@ -100,7 +100,7 @@ unambiguous line. `/span-receive` finds the body via the pointer, re-runs its
 verification commands, and reports orientation before doing any work. The debrief you
 see in chat is the courtesy copy — the durable files are the product.
 
-**What it costs:** measured across 124 real runs (2026-07-02 rebuild), `/span-start` is a median ~15 minutes
+**What it costs:** measured across 173 real runs (2026-07-10 rebuild), `/span-start` is a median ~15 minutes
 of unattended background work (p90 ~33; the two-reviewer audit is ~43% of it and runs
 in parallel with the rest) and `/span-receive` ~4.5 minutes. The single biggest
 cost-saver is behavioral: sessions that route facts to durable stores *as they happen*
