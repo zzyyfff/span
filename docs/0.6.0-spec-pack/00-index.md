@@ -1,0 +1,40 @@
+# 0.6.0 spec pack — index
+
+**Status: DRAFT — pending Sol (GPT-5.6) cross-exam + CEO review.**
+Written 2026-07-11 (Fable 5 synthesis; instrument-dated 2026-07-11T10:20:59+0700).
+Inputs: 8 read-only mining digests (Sonnet workers, workflow run `wf_bc3d8e57-afa`),
+persisted at `~/.claude/audits/span/0.6.0-design-20260711/digests/`; the road-to-1.0
+plan + adversarial critique at `~/.claude/audits/span/road-to-1.0-20260710/`; the
+2026-07-10 #2 handoff body's 0.6.0 candidate list. Per the plan's §4 rule, every spec
+here is meant to be **buildable verbatim by a cheap tier** — Fable spends once, at
+design time.
+
+## Contents
+
+| file | what | build trigger |
+|---|---|---|
+| `01-trim-spec.md` | Light-path trims: eligibility gate + T1–T3 + validation plan | v0.5.3 field data confirms targets (~2–3 wks) |
+| `02-destale-redesign.md` | CONTINGENT §5.2 structural redesign (deterministic index lint) | stale-index class recurs AFTER N5 — else shelf |
+| `03-gen2-memory-fallback.md` | Memory-layer verify-or-fallback (public-gate blocker GEN-2) | 0.6.0 batch |
+| `04-security.md` | SEC-1..5 + zsh SEV1 fix + fixity-selftest scoping + SECURITY.md | 0.6.0 batch (SEC-1/2/5 precede any public flip) |
+| `05-governor-and-small-items.md` | Governor recalibration; turn-end-mid-receive rule; advisory concurrency lock; deferred polish | 0.6.0 batch |
+| `06-gh9-decision-memo.md` | GH #9 worktree handoffs: in/out decision memo for the CEO | CEO decision at spec review |
+| `../1.0-bar.md` | The 1.0 claim-gate, codified (both bars of the fork made explicit) | standing doc from merge |
+
+## Decision points reserved for the CEO (everything else is engineering)
+
+1. **The 1.0 fork** — public-worthy flip decoupled earlier (mid-bake, at 0.7.0) vs
+   held to the validated-time-savings bar (~Sept). Codified as Bar A / Bar B in
+   `../1.0-bar.md`; decide by 0.6.0 ship, not before.
+2. **GH #9 in or out of 1.0** — memo at `06-…`; recommendation: OUT (documented
+   limitation).
+3. **Trim aggressiveness** — `01-…` recommends: single-seam light path (keep Seam B),
+   short-form inventory, re-audit cap 1, all gated on mechanical eligibility.
+4. **Governor constants** — `05-…` recommends CAUTION 40 files / EXHAUSTED 60 (time
+   axes unchanged).
+
+## Provenance discipline
+
+Counts and line numbers cited in these specs come from the 2026-07-11 digests (each
+digest names its own arithmetic basis). Line numbers are anchors as of main `57b3e6d`
+— re-grep before editing; do not trust them across merges.
