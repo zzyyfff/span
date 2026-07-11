@@ -48,6 +48,45 @@ with no `SPAN RECEIVE COMPLETE — run=X` in the same session → `receive-orpha
 scan output; on 0.6.0 bodies this should only ever catch pre-0.6.0 stragglers, since
 Change B prevents the received-without-completion state outright.
 
+## 5.2b Unambiguous terminal state — clear-safety and trailing work are mutually exclusive (from the 2026-07-11 span-start seal defect, CEO-flagged)
+
+**The defect (observed live, CEO-caught, SEV-worthy on its own):** a span-start seal
+message said, in one breath, "you can `/clear` whenever you want" AND "the measurement
+pass is trailing in the background." Those two claims contradict: `/clear` destroys the
+session, which kills any still-running background task and loses its output. The user
+was forced to ASK whether it was actually safe to clear — the exact ambiguity the whole
+skill exists to eliminate, reproduced in span's own terminal line. Compounding it, a
+SEV1 was surfaced AFTER the all-clear, so the "all-clear" wasn't final.
+
+**Root cause in the shipped text:** span-receive step 5 has a *trailing-artifact clause*
+("span artifacts may trail in; the receive itself is closed") — correct for a RECEIVE,
+where trailing passes are expected and the session continues. But that framing is unsafe
+the moment it co-occurs with a **clear/end authorization**, because clearing kills the
+trailing work. span-start step 5c ("sealed and ready, you can `/clear`") forbids hedging
+with a *pending question* but does NOT forbid hedging with *trailing background work* —
+that gap is the bug.
+
+**The rule (both skills, the seal/completion line):**
+1. **A clear/end authorization and an "in-flight/trailing work" statement are mutually
+   exclusive in the same message.** Either all work whose output isn't yet on disk is
+   DONE → emit the unhedged all-clear; or work is still running → do NOT authorize
+   clear yet. Never both.
+2. **All severity findings (any SEV) surface BEFORE the terminal line, never after.**
+   The all-clear is the last thing in the turn, or it is a lie.
+3. **The terminal line names ONE state, checkably:** for span-start,
+   `HANDOFF SEALED — safe to /clear — 0 tasks running` (the "0 tasks running" is
+   asserted from an actual check, e.g. no live background jobs), or
+   `HANDOFF SEALED — NOT safe to clear yet — waiting on <task>`. No third, hedged form.
+4. **Trailing-artifact clause is retained ONLY where the session continues and clear is
+   NOT on the table** (mid-receive follow-on work). It is never paired with a clear/end
+   authorization.
+
+**Build:** amend span-start step 5c and span-receive step 5's completion signal to the
+one-state terminal line; add the "no SEV after the all-clear" ordering constraint to
+both. Cheap (skill-text), high-value (it's a direct product-trust defect). Candidate for
+the deterministic driver later (a driver KNOWS whether tasks are live and can render the
+terminal line from fact, not model recall) — but the text rule ships first.
+
 ## 5.3 Advisory concurrency lock / kill-switch (CEO's idea, 2026-07-10)
 
 Closes the common case of scan-gate friction: today NO scan may run without a fresh
