@@ -16,31 +16,43 @@ Contrast: transcript-JSONL-under-`projects/<slug>/` is empirically confirmed by
 
 ## Design: three layers, cheapest first
 
-### V1 — install-time capability probe (the "verify" half)
+### V1 — install-time capability probe (v2 — Sol findings 12+13 applied)
 
 A documented first-run protocol + tiny state file:
-1. On first span-start on an install, write a sentinel line to the project's
-   MEMORY.md (`SPAN-CAP-PROBE: <run-id>`), and record
+1. On first span-start on an install, write a sentinel line
+   (`SPAN-CAP-PROBE: <run-id>`) into MEMORY.md **within the first 1KB** (top region)
+   — an appended sentinel can fall beyond a truncated projection prefix, making a
+   native-but-truncating install record `absent` and disabling the exact gate built
+   for truncation (finding 12). Record
    `{"memory_projection": "pending", "probe_run": "<run-id>"}` to
    `~/.claude/span-state/harness-caps.json`.
-2. The NEXT session's span-receive checks: was the sentinel visible in context
-   **without a Read**? (The receiver answers from its own Layer-A experience —
-   verifiable honestly because the receive protocol already forces that
-   classification.) Record `"memory_projection": "native"` or `"absent"` + date +
-   harness version; remove the sentinel.
-3. `harness-caps.json` is consulted by both skills thereafter.
+2. The verdict is **transcript-arbitrated, not self-reported** (finding 13: a model
+   has no authenticated provenance for every token in its context — summaries,
+   pastes, and protocol reads contaminate introspection). The receive-session's
+   transcript JSONL (the one mechanism this repo has *confirmed* harness-native —
+   `span-cost.py` already parses it) is checked mechanically: does the sentinel
+   appear in context BEFORE any Read tool call touching MEMORY.md? A small
+   `span-cost.py --probe-verdict <session.jsonl>` renders `native` / `absent` /
+   `indeterminate` (any contaminating event → indeterminate, which behaves as
+   pending — never as a verdict).
+3. The record is keyed: `{verdict, date, harness_version, project, probe_run}` —
+   one project's answer is evidence, not an install-wide constant; a differing
+   verdict on another project reopens `pending` and surfaces the disagreement.
+4. `harness-caps.json` is consulted by both skills thereafter; sentinel removed
+   after the verdict.
 
-Cost: one line + one check, once per install. This converts the repo's biggest
-unverified portability assumption into a per-install measured fact.
+Cost: one line + one deterministic transcript check, once per install.
 
 ### V2 — labeling rule until verified (zero-build, ships in skill text)
 
-While `memory_projection` is `pending`/unknown: receivers label MEMORY.md content
-"projected-or-read (unverified on this install)" in Layer A, and the 24KB check runs
-but reports advisory (`INDEX: over 24KB — projection limit unverified here`) instead
-of hard-failing. Once `native` is recorded, current behavior (hard gate, Layer A as
-written) applies. If `absent`: the 24KB gate no-ops with a stated reason (checking a
-truncation mode that doesn't exist misleads).
+While `memory_projection` is `pending`/`indeterminate`: receivers label MEMORY.md
+content "projected-or-read (unverified on this install)" in Layer A, and the 24KB
+check runs but reports advisory (`INDEX: over 24KB — projection limit unverified
+here`) instead of hard-failing. Once `native` is recorded, current behavior (hard
+gate, Layer A as written) applies. If `absent`: the 24KB gate **degrades to advisory
+with its reason stated — it never no-ops** (v2, finding 12: a single negative
+observation must not disable truncation protection; `absent` may itself be a
+truncation artifact or probe failure, and an advisory line costs nothing).
 
 ### V3 — fallback placement when projection is `absent` (or no `~/.claude` at all)
 

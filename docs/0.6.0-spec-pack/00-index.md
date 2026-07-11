@@ -1,7 +1,14 @@
 # 0.6.0 spec pack — index
 
-**Status: DRAFT — pending Sol (GPT-5.6) cross-exam + CEO review.**
-Written 2026-07-11 (Fable 5 synthesis; instrument-dated 2026-07-11T10:20:59+0700).
+**Status: v2 — Sol cross-exam DONE, all 20 findings applied; pending CEO review.**
+Written 2026-07-11 (Fable 5 synthesis; instrument-dated 2026-07-11T10:20:59+0700);
+revised same session after the GPT-5.6-Sol adversarial pass (20 findings, 4 CRITICAL
+— findings preserved verbatim at
+`~/.claude/audits/span/0.6.0-design-20260711/sol-cross-exam-findings.md`). Notable
+v2 reversals: the trim spec's seam choice was re-founded on a measured seam×class
+join (zero A/B class overlap — v1's merged-rubric claim withdrawn) plus a randomized
+shadow design; the fixity self-test no longer executes anything extracted from a
+body; acceptance became two-phase (receiving → received).
 Inputs: 8 read-only mining digests (Sonnet workers, workflow run `wf_bc3d8e57-afa`),
 persisted at `~/.claude/audits/span/0.6.0-design-20260711/digests/`; the road-to-1.0
 plan + adversarial critique at `~/.claude/audits/span/road-to-1.0-20260710/`; the
