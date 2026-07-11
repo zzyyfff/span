@@ -1,6 +1,14 @@
 # 0.6.0 spec pack — index
 
-**Status: v2 — Sol cross-exam DONE, all 20 findings applied; pending CEO review.**
+**Status: v2 — Sol cross-exam DONE, all 20 findings applied. MERGE HELD (CEO,
+2026-07-11): PR #35 stays open until (a) the mechanization investigation's Phase-2
+synthesis dispositions this pack — it may reorder priorities (e.g. progressive
+prose disclosure vs spec-01's seam tiering as the primary time lever) and choose
+build medium (prose / helper tools / driver) — and (b) the CEO's four decision
+points below are decided. Trigger for merge: Phase-2 output = "merge as-is +
+medium addendum" or a v3 revision, plus CEO word. Charter:
+`~/.claude/audits/span/mechanization-investigation-20260711/plan.md`. No spec here
+proceeds to BUILD before that gate regardless of merge state.**
 Written 2026-07-11 (Fable 5 synthesis; instrument-dated 2026-07-11T10:20:59+0700);
 revised same session after the GPT-5.6-Sol adversarial pass (20 findings, 4 CRITICAL
 — findings preserved verbatim at
