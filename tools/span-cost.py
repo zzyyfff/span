@@ -146,6 +146,7 @@ denominator this schema exists to measure.
 """
 
 import argparse
+import glob as globmod
 import json
 import math
 import os
@@ -156,17 +157,58 @@ import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 
+# span_lib (WS-0) is the single source of truth for the marker grammar, the
+# read-only exec allowlist, lease/liveness helpers, and secure file writes. It
+# sits beside this file; add our own directory to sys.path so `import span_lib`
+# resolves both when span-cost.py is run as a script and when a test loads it
+# via importlib (the hyphen in the filename forces importlib, not a plain import).
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import span_lib  # noqa: E402
+
 SCHEMA_VERSION = 2
-PARSER_VERSION = "2.2"
+PARSER_VERSION = "2.3"
 SKILLS = ("span-start", "span-receive")
 
-# --check-triggers thresholds — TUNABLE; revisit as review-cadence data accumulates.
-CAUTION_UNREVIEWED_FILES = 20
+# --check-triggers thresholds.
+# CAUTION/EXHAUSTED file axes RECALIBRATED 2026-07-12 (spec 05 §5.1, CEO
+# decision point 4): CAUTION 40 / EXHAUSTED 60 (was 20 / 40); day axes
+# UNCHANGED (14 / 30 — the time axis is the real urgency signal).
+#
+# Build-time derivation (OQ-5 / spec 05 §5.1, computed 2026-07-12 on this dev
+# machine over the LOCAL-ONLY dev-feedback/reviewed/ — only the derived numbers
+# below are committed, never the raw files): per-review file accumulation from
+# `reviews.jsonl` intervals × the dated filenames in `dev-feedback/reviewed/`
+# (153 dated files, 2026-06-04→07-10; 4 review rows, 3 of them same-day
+# 2026-07-02). Per-interval accumulation = [111, 0, 0, 42, 0]. The distribution
+# is DEGENERATE for a median/p90 read: three same-day reviews create
+# zero-width intervals, and 111 is the one-time cycle-3 seeding dump (an
+# outlier, not a steady cycle). The single genuine steady-state review cycle
+# (2026-07-02→07-10) accumulated 42 files — which is exactly what made the old
+# EXHAUSTED=40 cry wolf at 43 while the process was healthy (the miscalibration
+# 05 §5.1 names). CAUTION=40 (≈ the observed healthy-cycle 42) and EXHAUSTED=60
+# (headroom above it) therefore stand as PROVISIONAL PRIORS that land close to
+# the data: a normal ~42-file cycle now reads CAUTION, not EXHAUSTED. Recompute
+# when reviews.jsonl carries ≥3 non-same-day steady-state intervals so a real
+# median/p90 exists.
+CAUTION_UNREVIEWED_FILES = 40
 CAUTION_DAYS_SINCE_REVIEW = 14
-EXHAUSTED_UNREVIEWED_FILES = 40
+EXHAUSTED_UNREVIEWED_FILES = 60
 EXHAUSTED_DAYS_SINCE_REVIEW = 30
 
-DEFAULT_FEEDBACK_DIR = "~/Developer/tooling/span/dev-feedback"
+# A sudden near-miss backlog escalates status INDEPENDENTLY of the file/day axes
+# (spec 05 §5.1: the near-miss-backlog line becomes a trigger input, not just
+# display). Unreviewed near-miss-bearing runs are an unaudited safety signal;
+# past this many since the last review, status is raised to at least CAUTION.
+CAUTION_NEARMISS_BACKLOG = 5
+
+# GEN-1 (OQ-7, Bar-A public-flip blocker): the maintainer dev-feedback dir is
+# derived from THIS repo's root (three levels up: tools/ → repo → derive), never
+# hard-pinned to an author's home path. On a public checkout the dir simply does
+# not exist and --check-triggers reports NOMINAL (not-a-maintainer), instead of
+# leaking "~/Developer/tooling/span" into every help string and error.
+DEFAULT_FEEDBACK_DIR = os.path.join(os.path.dirname(_HERE), "dev-feedback")
 DEFAULT_REVIEWS = "~/.claude/span-measurements/reviews.jsonl"
 DEFAULT_HISTORY = "~/.claude/span-measurements/history.jsonl"
 
@@ -184,9 +226,15 @@ TRUNCATION_WARNING = "run window truncated at end-of-transcript"
 NON_TEMPORAL_TYPES = {"custom-title", "mode", "last-prompt", "file-history-snapshot"}
 
 CMD_RE = re.compile(r"<command-name>/?(span-start|span-receive)</command-name>")
-# v2 markers (grammar in module docstring); body runs to the closing bracket
-MARKER_RE = re.compile(r"\[(SPAN-META|SPAN-CATCH|SPAN-NEARMISS)\s+([^\]]+)\]")
-MARKER_KEY_RE = re.compile(r"\b(\w+)=")
+# v2 marker grammar — the SINGLE SOURCE OF TRUTH is span_lib (WS-0). We re-export
+# its compiled regexes and body parser here so this module and span-tool.py /
+# span-changes.py cannot drift (test_span_lib.py cross-checks parse_marker_body
+# equivalence, and the shared grammar is what makes emitter=tool separation and
+# the append_marker dedup key mean the same thing on both sides). Body runs to
+# the closing bracket; keys in any order; first key wins; 'would' is last.
+MARKER_RE = span_lib.MARKER_RE
+MARKER_KEY_RE = span_lib.MARKER_KEY_RE
+parse_marker_body = span_lib.parse_marker_body
 # step marks: quoted argv number before a heredoc, STEP=N, or a "# mark step N" comment
 MARK_RES = (
     re.compile(r'"(\d)"\s*<<'),
@@ -194,6 +242,63 @@ MARK_RES = (
     re.compile(r"mark step (\d)"),
 )
 INIT_RE = re.compile(r'"steps_complete":\s*\[\]')
+
+# Terminal / completion signals (GH #36 completion-gating, 05 §5.2 orphan check).
+# A span-start seals at step 5 / "HANDOFF SEALED"; a span-receive completes at
+# "SPAN RECEIVE COMPLETE". An acceptance write is the two-phase receiving/received
+# stamp (05 §5.2 Change B). These BROAD phrase forms feed the RV monitor's
+# advisory flags (a completion signal anywhere is worth a flag) — they are NOT
+# the ingestion seal (see the STRICT markers below, finding #8).
+SEAL_RE = re.compile(r"HANDOFF SEALED")
+RECEIVE_COMPLETE_RE = re.compile(r"SPAN RECEIVE COMPLETE")
+ACCEPTANCE_WRITE_RE = re.compile(r"ACCEPTANCE:\s*(received|receiving)")
+
+# STRICT terminal-seal markers for the ingestion gate (finding #8). A run counts
+# as sealed only when the ACTUAL emitted completion-marker LINE appears — not the
+# bare phrase anywhere in the window. Two guards, together, defeat content spoofing:
+#   (1) CHANNEL — the seal is scanned only in ASSISTANT-authored text
+#       (_sealing_text), the channel the skill emits it on. A handoff body or a doc
+#       QUOTED in the transcript lands in a tool_result or a Bash command string,
+#       never in assistant prose, so quoting the phrase can no longer seal a run.
+#   (2) SHAPE — line-anchored (MULTILINE ^) to the exact marker the skill emits:
+#       span-start  → "HANDOFF SEALED — <safe|NOT safe> …" (05 §5.2b terminal line);
+#       span-receive→ "SPAN RECEIVE COMPLETE — run=<well-formed minted id> …"
+#       (skills/span/span-receive step 5). The run= tail must be a real minted id
+#       (span_lib.RUN_ID_RE shape) so a template placeholder (run=<pasted-run-id>,
+#       run=$_RUN) does NOT seal. Leading markdown emphasis/quote glyphs are tolerated.
+_RUN_ID_BODY = r"[0-9]{8}T[0-9]{6}-[0-9]+-[0-9a-f]{6}"  # span_lib.RUN_ID_RE, unanchored
+_SEAL_LEAD = r"^[ \t>*_`]*"          # line start + optional markdown/quote/space
+_SEAL_DASH = r"[ \t*_`]*[—-]+[ \t]*"  # em-dash (or hyphen) separator, emphasis-tolerant
+SEAL_MARKER_RE = re.compile(
+    _SEAL_LEAD + r"HANDOFF SEALED" + _SEAL_DASH + r"(?:safe|NOT safe)\b", re.MULTILINE)
+RECEIVE_COMPLETE_MARKER_RE = re.compile(
+    _SEAL_LEAD + r"SPAN RECEIVE COMPLETE" + _SEAL_DASH + r"run=" + _RUN_ID_BODY, re.MULTILINE)
+
+
+def _window_text(window):
+    """All human/assistant text, Bash command strings, and tool_result text in a
+    window, concatenated — the surface the terminal/acceptance regexes scan.
+    (Marker echoes appear here too, which is fine: a seal line is a seal line.)"""
+    parts = []
+    for ev in window:
+        parts.append(text_of(ev))
+        for name, inp, _ in tool_uses(ev):
+            if name == "Bash" and isinstance(inp.get("command"), str):
+                parts.append(inp["command"])
+        for t in tool_result_texts(ev):
+            parts.append(t)
+    return "\n".join(p for p in parts if p)
+
+
+def _sealing_text(window):
+    """ASSISTANT-authored text only — the sole channel the skill emits a terminal
+    seal on (finding #8). Excludes tool_result text (where a Read/cat'd handoff body
+    or doc lands) and Bash command strings, so a quoted terminal phrase cannot seal
+    an unsealed run. The STRICT seal markers scan THIS surface, not _window_text."""
+    return "\n".join(
+        text_of(ev) for ev in window
+        if ev.get("type") == "assistant" and text_of(ev)
+    )
 
 
 def _num(x):
@@ -281,23 +386,7 @@ def tool_result_texts_tid(ev):
                     yield tid, x["text"]
 
 
-def parse_marker_body(body):
-    """Parse a marker body into key→value. Keys come in any order; 'would'
-    consumes the rest of the body (free text up to the closing bracket, so any
-    key= lookalikes inside it are NOT parsed). Duplicate keys: first wins.
-    Unknown keys parse like any other — callers decide what to use; the raw
-    string preserves everything regardless."""
-    fields = {}
-    matches = list(MARKER_KEY_RE.finditer(body))
-    for idx, m in enumerate(matches):
-        key = m.group(1)
-        if key == "would":
-            fields.setdefault(key, body[m.end():].strip())
-            break
-        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(body)
-        fields.setdefault(key, body[m.end():end].strip())
-    return fields
-
+# parse_marker_body is re-exported from span_lib above (single source of truth).
 
 META_KEYS = {"run", "version", "effort", "tier", "links"}
 # marker channel preference (v2.1): expanded echo output > pasted command > other results
@@ -543,6 +632,14 @@ def attribute_markers(events, run_specs, runs):
             "raw": cand["raw"],
             "marker_run_id": cand["mrid"] if isinstance(cand["mrid"], str) else None,
             "in_window": cand["widx"] == target,
+            # emitter split (F13-iv): a tool-emitted marker carries emitter=tool
+            # (a forced, deterministic side effect from span_lib.append_marker);
+            # a human/model marker carries no emitter or emitter=model. Recording
+            # it per occurrence keeps the JUDGING corpus (model-adjudicated
+            # catches, the yield metric) separable from the generated one — a
+            # tool marker is a mechanical instrument firing, never evidence that
+            # a MODEL noticed something, so it must never inflate catch-yield.
+            "emitter": (fields.get("emitter") or "model").strip().lower(),
         }
         if cand["kind"] == "SPAN-CATCH":
             obj["seam"] = fields["seam"]
@@ -556,6 +653,16 @@ def attribute_markers(events, run_specs, runs):
         run["near_misses"] = bucket["near_misses"]
         run["catch_count"] = len(bucket["catches"])
         run["near_miss_count"] = len(bucket["near_misses"])
+        # Separable corpus counts (F13-iv). catch_count / near_miss_count stay
+        # the TOTAL (unchanged contract). The *_judging_* counts exclude
+        # emitter=tool markers — they are the model-yield denominator/numerator;
+        # the *_tool_* counts are the mechanical-instrument corpus.
+        run["tool_catch_count"] = sum(1 for c in bucket["catches"] if c["emitter"] == "tool")
+        run["judging_catch_count"] = run["catch_count"] - run["tool_catch_count"]
+        run["tool_near_miss_count"] = sum(
+            1 for c in bucket["near_misses"] if c["emitter"] == "tool"
+        )
+        run["judging_near_miss_count"] = run["near_miss_count"] - run["tool_near_miss_count"]
         if bucket["malformed"]:
             run["warnings"].append(
                 f"{bucket['malformed']} malformed span marker(s) ignored (required keys missing)"
@@ -811,8 +918,66 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
             f"unusually many file-order/time-order inversions ({file_order_inversions}) — "
             f"timing is computed on sorted timestamps, but inspect this transcript"
         )
-    if end == len(events):
+    truncated = end == len(events)
+    if truncated:
         warnings.append(TRUNCATION_WARNING)
+
+    # Terminal / completion state (GH #36 + 05 §5.2; findings #7, #8). `sealed` = the
+    # run reached its explicit terminal marker — the ACTUAL emitted marker line, in
+    # assistant text, matched by the STRICT markers (step-5 mark / "HANDOFF SEALED —
+    # <safe|NOT safe>" for span-start, "SPAN RECEIVE COMPLETE — run=<minted id>" for
+    # span-receive), NOT the bare phrase anywhere in the window (finding #8; see the
+    # STRICT-marker note at the module top). `provisional` = a run that has NOT sealed
+    # and must not be ingested yet — it is skipped and retried on the next quiet scan.
+    #
+    # A run is provisional when it is unsealed AND either:
+    #   - its window ran to end-of-transcript (truncated — still live / mid-flight), or
+    #   - it is INSTRUMENTED, i.e. it emitted a SPAN-META marker in ANY form —
+    #     well-formed, template-only (run=$_RUN), or malformed (finding #8) — which
+    #     places it in the 0.5.0+/A1e marker-bearing era that is EXPECTED to seal. An
+    #     instrumented run that ended before EOF without a seal — a /span-start
+    #     superseded by a later human prompt, say — is NOT complete just because its
+    #     window is closed; ingesting it would count an un-sealed run as sealed
+    #     (finding #7). Such a run stays provisional and is retried once it seals.
+    # A pre-marker LEGACY run (NO SPAN-META token at all) never emitted a terminal
+    # marker by design, so requiring one would strand it forever. It keeps its existing
+    # truncation-only gate: quarantined only while mid-flight (window at EOF),
+    # ingestable once its window is stable (ended before EOF).
+    mark_steps = {m for m, _ in marks}
+    wtext = _window_text(window)
+    # Seal detection uses the STRICT markers over the ASSISTANT channel only
+    # (finding #8): the emitted completion-marker LINE, not the bare phrase anywhere
+    # in the window. A quoted body/doc (tool_result / Bash) or a template placeholder
+    # can no longer mark an unsealed run as sealed. The step-5 mark stays a valid
+    # span-start seal — it is a structured state write, not a free-text phrase.
+    stext = _sealing_text(window)
+    if skill == "span-start":
+        sealed = (5 in mark_steps) or bool(SEAL_MARKER_RE.search(stext))
+    else:
+        sealed = bool(RECEIVE_COMPLETE_MARKER_RE.search(stext))
+    # A run is INSTRUMENTED (0.5.0+/A1e era, EXPECTED to seal) if it emitted a
+    # SPAN-META marker in ANY form — including a template-only (run=$_RUN) or
+    # malformed one. A degraded marker is still proof the run is marker-bearing, so
+    # an unsealed one stays provisional and is retried, never ingested as legacy
+    # (finding #8). Only a truly pre-marker run (no SPAN-META token at all) gets the
+    # legacy truncation-only carve-out below.
+    instrumented = (meta is not None) or template_meta or (malformed_meta > 0)
+    provisional = (not sealed) and (truncated or instrumented)
+    # receive-orphan (05 §5.2 Change C): an acceptance write with no completion
+    # signal in the same receive window — a received-stamped body with no closed
+    # receive. On 0.6.0 bodies Change B prevents this; it should only catch
+    # pre-0.6.0 stragglers.
+    receive_orphan = (
+        skill == "span-receive"
+        and bool(ACCEPTANCE_WRITE_RE.search(wtext))
+        and not RECEIVE_COMPLETE_RE.search(wtext)
+    )
+    if receive_orphan:
+        warnings.append(
+            "receive-orphan: an ACCEPTANCE write exists in this window with no "
+            "'SPAN RECEIVE COMPLETE' — a received-stamped handoff with no closed receive"
+        )
+
     if skill == "span-start" and not marks:
         warnings.append("no step marks found — per-step timing unavailable")
     if skill == "span-start" and marks and 5 not in {m for m, _ in marks}:
@@ -837,6 +1002,12 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
         "unattended_s": round(max(wall - user_idle - suspect, 0.0), 1),
         "idle_threshold_s": idle_threshold,
         "events_in_window": len(window),
+        # completion / concurrency-gate fields (v2.3; GH #36 + 05 §5.2). All
+        # additive; consumers treating a missing field as null/False stay correct
+        # on v1/v2.2 rows.
+        "sealed": sealed,
+        "provisional": provisional,
+        "receive_orphan": receive_orphan,
         # v2.2 additive fields (S8) — untimed-event census for this window
         "untimed_events": untimed,
         "untimed_by_type": dict(untimed_by_type),
@@ -858,6 +1029,13 @@ def analyze_run(events, skill, start, end, path, idle_threshold, suspect_gap, ba
         "near_misses": [],
         "catch_count": 0,
         "near_miss_count": 0,
+        # emitter-split corpus counts (F13-iv); filled by attribute_markers().
+        # Total counts above stay the contract; these separate the mechanical
+        # (emitter=tool) corpus from the model-judged one.
+        "tool_catch_count": 0,
+        "judging_catch_count": 0,
+        "tool_near_miss_count": 0,
+        "judging_near_miss_count": 0,
         "warnings": warnings,
     }
 
@@ -918,11 +1096,18 @@ def render(run):
         )
         lines.append(f"  steps: {seq}")
     if run.get("run_id") or run.get("catch_count") or run.get("near_miss_count"):
+        tool_c = run.get("tool_catch_count", 0)
+        catch_note = (
+            f"{run.get('catch_count', 0)}"
+            + (f" ({tool_c} tool-emitted)" if tool_c else "")
+        )
         lines.append(
             f"  v2: run={run.get('run_id') or '—'} · span={run.get('span_version') or '—'} · "
             f"effort={run.get('effort') or '—'} · tier={run.get('tier') or '—'} · "
-            f"catches={run.get('catch_count', 0)} · near-misses={run.get('near_miss_count', 0)}"
+            f"catches={catch_note} · near-misses={run.get('near_miss_count', 0)}"
         )
+    if run.get("provisional"):
+        lines.append("  ⧗ provisional (un-sealed) — not ingested this scan")
     for w in run["warnings"]:
         lines.append(f"  ⚠ {w}")
     return "\n".join(lines)
@@ -1229,23 +1414,171 @@ def newest_review(reviews_path):
     return newest, True
 
 
-def record_review(label, reviews_path):
-    """--record-review: append one {ts, epoch, label} row (system clock at write)."""
+# ---------------------------------------------------------------------------
+# Trim suspension state (spec 01 §3.4) — the PARSER writes it; G0 (skill) reads
+# it. While present, every span run is FULL. Written on a scan/review miss
+# record (class=light-path-miss, or a shadow run's seam-A unique SEV≥2 finding),
+# cleared only by a maintainer --record-review that names the evidence run.
+# ---------------------------------------------------------------------------
+
+
+def _suspension_path():
+    return os.path.join(span_lib.state_dir(), "trim-suspension.json")
+
+
+def write_trim_suspension(reason, evidence_run):
+    """Write (0600) the trim-suspension record. Idempotent — a later miss
+    overwrites with the newer evidence. Returns the path."""
+    path = _suspension_path()
+    rec = {
+        "suspended": True,
+        "reason": reason,
+        "evidence_run": evidence_run,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+    span_lib.secure_write(path, json.dumps(rec) + "\n")
+    return path
+
+
+def read_trim_suspension():
+    """Return the suspension record dict, or None if no non-empty file exists."""
+    path = _suspension_path()
+    try:
+        if os.path.getsize(path) == 0:
+            return None
+        with open(path, "r", encoding="utf-8") as fh:
+            rec = json.loads(fh.read())
+        return rec if isinstance(rec, dict) else None
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def clear_trim_suspension(evidence_run):
+    """Clear the suspension IFF the live record's evidence_run matches
+    `evidence_run` (a maintainer must name the record being cleared, §3.4).
+    Returns (cleared_bool, message)."""
+    rec = read_trim_suspension()
+    if rec is None:
+        return False, "no active trim suspension to clear"
+    if rec.get("evidence_run") != evidence_run:
+        return False, (
+            f"refused: active suspension is for evidence_run "
+            f"{rec.get('evidence_run')!r}, not {evidence_run!r} — name the live record"
+        )
+    try:
+        os.unlink(_suspension_path())
+    except FileNotFoundError:
+        pass
+    return True, f"cleared trim suspension (evidence_run={evidence_run!r})"
+
+
+def record_review(label, reviews_path, files, feedback_dir, clear_suspension=None):
+    """--record-review (spec 05 §5.5): append one review row that carries the
+    COVERAGE of the review, not just its timestamp — a bare {ts, epoch, label}
+    marker resets the governor's time axis whether or not the queue was actually
+    reviewed (marker-substitution inside span's own tooling).
+
+    `files` is the resolved list of reviewed feedback files (required; from
+    --files or --files-glob). Each must have LEFT the queue — i.e. no longer sit
+    directly in `feedback_dir` (it was moved to reviewed/). A record naming any
+    file STILL in the queue is REJECTED (nonzero, nothing written). The row
+    stores the reviewed basenames + covered count; check_triggers cites it.
+
+    `clear_suspension` (optional): if given, also clear an active trim suspension
+    whose evidence_run matches (spec 01 §3.4 — a maintainer names the record)."""
+    if not files:
+        print(
+            "refusing to record review: --files/--files-glob is required (spec 05 §5.5) "
+            "— a review record must name the covered files, not just a timestamp",
+            file=sys.stderr,
+        )
+        return 1
+
+    fd = os.path.expanduser(feedback_dir) if feedback_dir else None
+    ids = sorted({os.path.basename(f) for f in files})
+    still_queued = []
+    if fd and os.path.isdir(fd):
+        still_queued = [b for b in ids if os.path.isfile(os.path.join(fd, b))]
+    if still_queued:
+        print(
+            "refusing to record review: these named file(s) are still in the queue "
+            f"({fd}) — move them to reviewed/ first, a review must not claim coverage "
+            f"of un-triaged files: {', '.join(still_queued)}",
+            file=sys.stderr,
+        )
+        return 1
+
     p = os.path.expanduser(reviews_path)
     parent = os.path.dirname(p)
     if parent:
         os.makedirs(parent, exist_ok=True)
     now = datetime.now(timezone.utc)
-    row = {"ts": now.isoformat(), "epoch": int(now.timestamp()), "label": label}
+    row = {
+        "ts": now.isoformat(),
+        "epoch": int(now.timestamp()),
+        "label": label,
+        "files": ids,
+        "covered": len(ids),
+    }
     with open(p, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
-    print(f"recorded review {label!r} at {row['ts']} → {p}")
+    print(f"recorded review {label!r} at {row['ts']} covering {len(ids)} file(s) → {p}")
+
+    if clear_suspension is not None:
+        cleared, msg = clear_trim_suspension(clear_suspension)
+        print(msg, file=sys.stderr)
+        if not cleared and read_trim_suspension() is not None:
+            # naming a non-matching suspension is a maintainer error worth a
+            # nonzero exit — the review row is still written (above), but the
+            # clear intent failed loudly.
+            return 1
     return 0
+
+
+def near_miss_backlog(history_path, since):
+    """Count history rows with near_miss_count>0 started AFTER `since` (epoch, or
+    None for all-time). Returns (backlog, total_rows_read, error_or_None). v1
+    rows lack the field and never count; a clean v2 run is 0. This is the
+    unreviewed self-disclosed near-miss signal — spec 05 §5.1 promotes it from a
+    display line to a status TRIGGER INPUT."""
+    hp = os.path.expanduser(history_path)
+    if not os.path.isfile(hp):
+        return None, 0, "no history"
+    backlog, total = 0, 0
+    try:
+        with open(hp, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                total += 1
+                nm = row.get("near_miss_count")
+                if not isinstance(nm, int) or isinstance(nm, bool) or nm <= 0:
+                    continue
+                if since is not None:
+                    try:
+                        t = datetime.fromisoformat(
+                            str(row.get("started_at")).replace("Z", "+00:00")
+                        ).timestamp()
+                    except ValueError:
+                        t = None
+                    if t is not None and t <= since:
+                        continue
+                backlog += 1
+    except OSError as e:
+        return None, total, str(e)
+    return backlog, total, None
 
 
 def check_triggers(feedback_dir, reviews_path, history_path):
     """--check-triggers: informational review-debt status; ALWAYS exits 0.
-    Thresholds are the tunable module constants above."""
+    Thresholds are the module constants above. Status is escalated by whichever
+    of three signals is worst: unreviewed-file count, days-since-review, and
+    (spec 05 §5.1) a sudden unreviewed near-miss backlog — the last raises status
+    to at least CAUTION independently of the file/day axes."""
     fd = os.path.expanduser(feedback_dir)
     if not os.path.isdir(fd):
         print("SPAN-REVIEW-DEBT: NOMINAL (no feedback dir — not a maintainer machine)")
@@ -1261,6 +1594,10 @@ def check_triggers(feedback_dir, reviews_path, history_path):
     if newest is not None:
         days = max((datetime.now(timezone.utc).timestamp() - newest[0]) / 86400.0, 0.0)
 
+    # near-miss backlog is computed BEFORE the status decision so it can escalate.
+    since = newest[0] if newest else None
+    backlog, bl_total, bl_err = near_miss_backlog(history_path, since)
+
     if n_files >= EXHAUSTED_UNREVIEWED_FILES or (
         days is not None and days >= EXHAUSTED_DAYS_SINCE_REVIEW
     ):
@@ -1272,15 +1609,25 @@ def check_triggers(feedback_dir, reviews_path, history_path):
     else:
         status = "NOMINAL"
 
+    backlog_escalated = False
+    if backlog is not None and backlog >= CAUTION_NEARMISS_BACKLOG and status == "NOMINAL":
+        status = "CAUTION"
+        backlog_escalated = True
+
     print(f"SPAN-REVIEW-DEBT: {status}")
     print(
         f"  unreviewed feedback: {n_files} .md file(s) directly in {fd} "
         f"(caution ≥{CAUTION_UNREVIEWED_FILES}, exhausted ≥{EXHAUSTED_UNREVIEWED_FILES})"
     )
     if days is not None:
+        # cite the covered file count from the review record (spec 05 §5.5): a
+        # review that reset the clock without covering the queue is a marker with
+        # less meaning than one that names its coverage.
+        cov = newest[1].get("covered")
+        cov_note = f", covered {cov} file(s)" if isinstance(cov, int) else ""
         print(
             f"  last review: {days:.1f} day(s) ago — {newest[1].get('label', '?')!r} "
-            f"@ {newest[1].get('ts', '?')} "
+            f"@ {newest[1].get('ts', '?')}{cov_note} "
             f"(caution ≥{CAUTION_DAYS_SINCE_REVIEW}d, exhausted ≥{EXHAUSTED_DAYS_SINCE_REVIEW}d)"
         )
     elif not reviews_exist:
@@ -1294,43 +1641,268 @@ def check_triggers(feedback_dir, reviews_path, history_path):
             f"{os.path.expanduser(reviews_path)}; days-since-review not applied to status"
         )
 
-    hp = os.path.expanduser(history_path)
-    if os.path.isfile(hp):
-        since = newest[0] if newest else None
-        backlog, total = 0, 0
-        try:
-            with open(hp, "r", encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    try:
-                        row = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if not isinstance(row, dict):
-                        continue
-                    total += 1
-                    nm = row.get("near_miss_count")
-                    # v1 rows lack the field entirely; clean v2 rows are 0
-                    if not isinstance(nm, int) or isinstance(nm, bool) or nm <= 0:
-                        continue
-                    if since is not None:
-                        try:
-                            t = datetime.fromisoformat(
-                                str(row.get("started_at")).replace("Z", "+00:00")
-                            ).timestamp()
-                        except ValueError:
-                            t = None
-                        if t is not None and t <= since:
-                            continue
-                    backlog += 1
-            print(
-                f"  near-miss backlog: {backlog} v2 run(s) with near_miss_count>0 "
-                f"since last review ({total} history row(s) read)"
-            )
-        except OSError as e:
-            print(f"  near-miss backlog: unknown — history unreadable ({e})")
+    if backlog is not None:
+        esc = " → escalates status to CAUTION" if backlog_escalated else ""
+        print(
+            f"  near-miss backlog: {backlog} v2 run(s) with near_miss_count>0 "
+            f"since last review ({bl_total} history row(s) read; "
+            f"escalates at ≥{CAUTION_NEARMISS_BACKLOG}){esc}"
+        )
+    elif bl_err == "no history":
+        print(f"  near-miss backlog: unknown — no history at {os.path.expanduser(history_path)}")
     else:
-        print(f"  near-miss backlog: unknown — no history at {hp}")
+        print(f"  near-miss backlog: unknown — history unreadable ({bl_err})")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# RV monitor (§4 item 9 / phase2 §4) — post-hoc safety-property pass. Flag-only:
+# it can NEVER emit a pass (w2-09 F4). Fail-open on infra error BY DESIGN, but
+# every outage is itself surfaced as a line (F13-v) — never silently swallowed.
+# ---------------------------------------------------------------------------
+
+# Evidence that the battery actually RAN — NOT `battery=<counts>`, which is part
+# of the received acceptance STAMP itself (the two-phase seal carries the counts)
+# and would falsely satisfy the property it exists to check.
+BATTERY_SIGNAL_RE = re.compile(r"seam=battery|SPAN-BATTERY|battery-run|\.battery\b")
+
+
+def rv_monitor(events):
+    """Return (flags, properties_checked). Each flag is a dict with a `property`,
+    a human `detail`, and evidence. NEVER returns a pass verdict — an empty flag
+    list means 'no violation of these three properties was detected', not 'safe'.
+
+    Properties (post-hoc, over the event stream):
+    - acceptance-flip-before-battery: an `ACCEPTANCE: received` flip appears with
+      no battery signal at or before it (the received seal must follow the
+      battery, 05 §5.2/§5.4).
+    - completion-signal-without-accepted-seal: a completion signal
+      (SPAN RECEIVE COMPLETE / HANDOFF SEALED) with no `ACCEPTANCE: received`
+      in the stream.
+    - marker-present-per-disposition: a completion/acceptance disposition exists
+      but NO SPAN-META marker was emitted (the run reached a terminal state with
+      no identity/telemetry marker)."""
+    first = {}  # signal name → first event index
+    for i, ev in enumerate(events):
+        txt = _window_text([ev])
+        if "SPAN-CAP-PROBE" in txt:
+            pass  # not an RV signal; kept out of the way
+        if ACCEPTANCE_WRITE_RE.search(txt):
+            m = ACCEPTANCE_WRITE_RE.search(txt)
+            key = "acc_received" if m.group(1) == "received" else "acc_receiving"
+            first.setdefault(key, i)
+        if BATTERY_SIGNAL_RE.search(txt):
+            first.setdefault("battery", i)
+        if RECEIVE_COMPLETE_RE.search(txt) or SEAL_RE.search(txt):
+            first.setdefault("completion", i)
+        kind, _ = span_lib.parse(txt)
+        if kind == "SPAN-META":
+            first.setdefault("meta", i)
+
+    flags = []
+    # P1 — acceptance-flip-before-battery
+    if "acc_received" in first:
+        b = first.get("battery")
+        if b is None or b > first["acc_received"]:
+            flags.append({
+                "property": "acceptance-flip-before-battery",
+                "detail": "an ACCEPTANCE: received flip has no battery signal at or "
+                          "before it — the received seal must follow the battery run",
+                "acceptance_event": first["acc_received"],
+                "battery_event": b,
+            })
+    # P2 — completion-signal-without-accepted-seal
+    if "completion" in first and "acc_received" not in first:
+        flags.append({
+            "property": "completion-signal-without-accepted-seal",
+            "detail": "a completion signal (SPAN RECEIVE COMPLETE / HANDOFF SEALED) "
+                      "appears with no ACCEPTANCE: received in the stream",
+            "completion_event": first["completion"],
+        })
+    # P3 — marker-present-per-disposition
+    if ("completion" in first or "acc_received" in first) and "meta" not in first:
+        flags.append({
+            "property": "marker-present-per-disposition",
+            "detail": "a terminal disposition (completion/acceptance) exists but no "
+                      "SPAN-META marker was emitted — the run has no telemetry marker",
+            "disposition_event": first.get("completion", first.get("acc_received")),
+        })
+    return flags, 3
+
+
+def run_rv_monitor(path):
+    """IO wrapper for rv_monitor over one transcript. Fail-open (returns 0) on
+    infra error, but the outage is ALWAYS surfaced as a line. Prints flag lines
+    (never a pass). Returns an exit code that is 0 even when flags fire — the
+    monitor reports, it does not gate (the enforcement hooks are WS-E)."""
+    try:
+        events, _ = load_events(path)
+    except OSError as e:
+        # fail-open BY DESIGN, but surface the outage (F13-v)
+        print(f"RV-MONITOR-OUTAGE: could not read {path}: {e}", file=sys.stderr)
+        return 0
+    try:
+        flags, nprops = rv_monitor(events)
+    except Exception as e:  # pragma: no cover - defensive; still surfaced
+        print(f"RV-MONITOR-OUTAGE: monitor raised over {path}: {e!r}", file=sys.stderr)
+        return 0
+    for fl in flags:
+        print(f"RV-FLAG [{fl['property']}]: {fl['detail']}")
+    print(
+        f"RV monitor: {os.path.basename(path)} — {nprops} propert(ies) checked, "
+        f"{len(flags)} flag(s) (flag-only monitor; absence of flags is NOT a pass)"
+    )
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# GEN-2 probe verdict (spec 03 V1) — install-time memory-projection capability.
+# ---------------------------------------------------------------------------
+
+_CONTAMINATION_SUBSTRINGS = (
+    "This session is being continued",
+    "<summary>",
+    "context-restore",
+    "conversation is summarized",
+    "compacted",
+)
+
+
+def _touches_memory_md(inp):
+    """True if a tool-call input references MEMORY.md (a Read/Grep/cat of it)."""
+    for v in inp.values() if isinstance(inp, dict) else []:
+        if isinstance(v, str) and "MEMORY.md" in v:
+            return True
+    return False
+
+
+def _is_contaminating(ev):
+    if ev.get("type") == "summary" or ev.get("isCompactSummary"):
+        return True
+    txt = text_of(ev)
+    return any(s in txt for s in _CONTAMINATION_SUBSTRINGS)
+
+
+def probe_verdict(events, project=None, probe_run=None):
+    """Render native / absent / indeterminate for the memory-projection probe
+    (spec 03 V1). The verdict is TRANSCRIPT-ARBITRATED (finding 13): does the
+    SPAN-CAP-PROBE sentinel appear in context BEFORE any MEMORY.md Read?
+
+    - native: the sentinel appears in a context message before any MEMORY.md
+      Read (the harness projected MEMORY.md into context on its own).
+    - absent: the sentinel never appears before a MEMORY.md Read (it only shows
+      up via/after an explicit Read, or never) — no evidence of native projection.
+    - indeterminate: a contaminating event (summary/compaction/restore/paste)
+      precedes the sentinel — introspection is unreliable, treat as pending.
+
+    Returns (verdict, evidence_dict)."""
+    mem_read_idx = sentinel_ctx_idx = contam_idx = None
+    for i, ev in enumerate(events):
+        for name, inp, _ in tool_uses(ev):
+            if _touches_memory_md(inp) and mem_read_idx is None:
+                mem_read_idx = i
+        if contam_idx is None and _is_contaminating(ev):
+            contam_idx = i
+        # sentinel "in context" = present in a message's own text (projected /
+        # pasted content), NOT merely inside a tool_result of the MEMORY.md read
+        if sentinel_ctx_idx is None and "SPAN-CAP-PROBE" in text_of(ev):
+            sentinel_ctx_idx = i
+
+    if contam_idx is not None and (sentinel_ctx_idx is None or contam_idx <= sentinel_ctx_idx):
+        verdict = "indeterminate"
+    elif sentinel_ctx_idx is not None and (mem_read_idx is None or sentinel_ctx_idx < mem_read_idx):
+        verdict = "native"
+    else:
+        verdict = "absent"
+    evidence = {
+        "sentinel_ctx_event": sentinel_ctx_idx,
+        "memory_read_event": mem_read_idx,
+        "contamination_event": contam_idx,
+        "project": project,
+        "probe_run": probe_run,
+    }
+    return verdict, evidence
+
+
+def run_probe_verdict(path, project=None, probe_run=None):
+    """--probe-verdict: arbitrate one receive session's transcript and WRITE the
+    keyed harness-caps.json record (spec 03 V1 step 3). A contaminating event
+    yields `indeterminate`, which behaves as pending — never a verdict. Prints
+    the verdict + writes state 0600."""
+    try:
+        events, _ = load_events(path)
+    except OSError as e:
+        print(f"⚠ probe-verdict: could not read {path}: {e}", file=sys.stderr)
+        return 1
+    verdict, evidence = probe_verdict(events, project=project, probe_run=probe_run)
+    rec = {
+        "verdict": verdict,
+        "date": datetime.now(timezone.utc).isoformat(),
+        "harness_version": os.environ.get("CLAUDE_CODE_VERSION", "unknown"),
+        "project": project or evidence.get("project"),
+        "probe_run": probe_run,
+        "memory_projection": "native" if verdict == "native" else "pending",
+        "evidence": evidence,
+    }
+    path_out = os.path.join(span_lib.state_dir(), "harness-caps.json")
+    span_lib.secure_write(path_out, json.dumps(rec, indent=2) + "\n")
+    print(f"probe verdict: {verdict} → {path_out}")
+    print(f"  evidence: {json.dumps(evidence)}")
+    return 0
+
+
+def tier_summary_line(runs):
+    """One scan-level line of the SPAN-META tier= distribution (05 §5.6 — the
+    instrumentation 01-trim-spec's validation reads), or None when no run carries
+    a tier. Surfaces the light/full split the trim spec's randomization needs."""
+    dist = Counter(r.get("tier") for r in runs if r.get("tier"))
+    if not dist:
+        return None
+    parts = ", ".join(f"{t}×{c}" for t, c in dist.most_common())
+    n = sum(dist.values())
+    return f"tier census: {parts} ({n} of {len(runs)} run(s) carry a SPAN-META tier=)"
+
+
+def scan_liveness_gate(override_words):
+    """GH #36 self-serve LIVENESS gate for --scan. Returns (ok, message). Refuses
+    (ok=False) if any non-stale span RUN lease exists, unless `override_words`
+    (the human's --i-confirm-no-live-spans quote) is supplied — in which case it
+    logs the override to the scan-audit trail and allows.
+
+    Concurrent-SCAN exclusion is NOT this gate's job — main() holds
+    span_lib.scan_lease() (a real O_EXCL) around the whole scan, so two scans
+    contend there. This gate is purely about live span RUNs poisoning rows.
+
+    Stated plainly (05 §5.3): the logged quote is an AUDIT TRAIL, not proof of
+    human origin (an agent can type it). The real human gate lives in the skill
+    text; this instrument only removes the common-case friction."""
+    live = [r for r in span_lib.list_live() if r != "scan"]
+    if override_words:
+        # audit the override regardless of whether a live lease was present
+        try:
+            audit = os.path.join(span_lib.state_dir(), "scan-audit.jsonl")
+            rec = {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "override_words": override_words,
+                "live_leases": live,
+            }
+            span_lib.secure_dir(os.path.dirname(audit))
+            with open(audit, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+            os.chmod(audit, 0o600)
+        except OSError:
+            pass
+        return True, (
+            f"proceeding under --i-confirm-no-live-spans override "
+            f"(logged; live leases at scan time: {live or 'none'}; NOT proof of human origin)"
+        )
+    if live:
+        return False, (
+            f"refusing to scan: live span lease(s) present {live} — a mid-flight "
+            f"transcript would ingest as a wrong row (GH #36). Wait for them to "
+            f"complete, or pass --i-confirm-no-live-spans \"<words>\" to override."
+        )
+    return True, "no live span leases — scan clear"
 
 
 def main(argv=None):
@@ -1342,6 +1914,21 @@ def main(argv=None):
     ap.add_argument("transcripts", nargs="*", help="transcript .jsonl file(s)")
     ap.add_argument("--scan", metavar="DIR",
                     help="recursively scan DIR for transcripts with span runs")
+    ap.add_argument("--i-confirm-no-live-spans", metavar="WORDS", default=None,
+                    help="override the GH #36 liveness gate for --scan; the quoted words "
+                         "are logged to the scan-audit trail (an audit trail, NOT proof of "
+                         "human origin — an agent can type it)")
+    ap.add_argument("--rv-monitor", metavar="TRANSCRIPT",
+                    help="run the post-hoc RV safety-property monitor over TRANSCRIPT and "
+                         "exit; flag-only (never emits a pass), fail-open (outages surfaced)")
+    ap.add_argument("--probe-verdict", metavar="SESSION",
+                    help="arbitrate the GEN-2 memory-projection probe over a receive SESSION "
+                         "transcript (native|absent|indeterminate), write harness-caps.json, "
+                         "and exit")
+    ap.add_argument("--probe-project", metavar="SLUG", default=None,
+                    help="project slug recorded in the harness-caps.json probe record")
+    ap.add_argument("--probe-run", metavar="RUN_ID", default=None,
+                    help="probe run-id recorded in the harness-caps.json probe record")
     ap.add_argument("--idle-threshold", type=float, default=120.0, metavar="S",
                     help="gap (seconds) before a human prompt counted as user-idle (default 120)")
     ap.add_argument("--suspect-gap", type=float, default=1800.0, metavar="S",
@@ -1367,7 +1954,19 @@ def main(argv=None):
                     help="print review-debt status (NOMINAL|CAUTION|EXHAUSTED) and exit 0; "
                          "informational only, never blocks")
     ap.add_argument("--record-review", metavar="LABEL",
-                    help="append a {ts, epoch, label} row to the reviews file and exit")
+                    help="append a review row (ts, epoch, label, files, covered) to the "
+                         "reviews file and exit; REQUIRES --files or --files-glob naming the "
+                         "reviewed feedback files (spec 05 §5.5) — each must have left the "
+                         "queue (moved to reviewed/), a record naming a still-queued file is "
+                         "rejected")
+    ap.add_argument("--files", metavar="FILE", nargs="+", default=None,
+                    help="explicit reviewed-file list for --record-review")
+    ap.add_argument("--files-glob", metavar="GLOB", default=None,
+                    help="glob resolved at record time for --record-review (e.g. "
+                         "'dev-feedback/reviewed/*.md')")
+    ap.add_argument("--clear-suspension", metavar="EVIDENCE_RUN", default=None,
+                    help="with --record-review, also clear an active trim suspension whose "
+                         "evidence_run matches (spec 01 §3.4 — the maintainer names the record)")
     ap.add_argument("--feedback-dir", metavar="DIR", default=DEFAULT_FEEDBACK_DIR,
                     help=f"dev-feedback dir for --check-triggers; only *.md files directly "
                          f"in it are counted (default {DEFAULT_FEEDBACK_DIR})")
@@ -1384,8 +1983,20 @@ def main(argv=None):
         if not math.isfinite(v) or v < 0:
             ap.error(f"--{name.replace('_', '-')} must be a finite non-negative number")
 
+    if args.rv_monitor is not None:
+        return run_rv_monitor(args.rv_monitor)
+    if args.probe_verdict is not None:
+        return run_probe_verdict(
+            args.probe_verdict, project=args.probe_project, probe_run=args.probe_run
+        )
     if args.record_review is not None:
-        return record_review(args.record_review, args.reviews)
+        files = list(args.files) if args.files else []
+        if args.files_glob:
+            files.extend(globmod.glob(os.path.expanduser(args.files_glob)))
+        return record_review(
+            args.record_review, args.reviews, files, args.feedback_dir,
+            clear_suspension=args.clear_suspension,
+        )
     if args.check_triggers:
         return check_triggers(args.feedback_dir, args.reviews, args.history)
     if args.rebuild_history and args.append_history:
@@ -1394,6 +2005,31 @@ def main(argv=None):
         ap.error("--rebuild-history requires --scan (it replaces the file; a partial "
                  "transcript list would silently shrink history)")
 
+    # GH #36 concurrency-safe scan: refuse while a live span lease exists (self-serve
+    # liveness — no human word required in the common case), hold the sanctioned
+    # O_EXCL scan lease for the duration (span_lib.scan_lease — a real exclusive
+    # acquisition, not a stat-then-write; fixed state-anchored path so scans from
+    # any cwd contend), and only ingest terminal (non-provisional) runs.
+    if not args.scan:
+        return _run_scan(args, ap)
+    ok_scan, msg = scan_liveness_gate(args.i_confirm_no_live_spans)
+    print(msg, file=sys.stderr)
+    if not ok_scan:
+        return 2
+    try:
+        with span_lib.scan_lease():
+            return _run_scan(args, ap)
+    except span_lib.LockError:
+        print(
+            "refusing to scan: another scan holds the exclusive scan lease — "
+            "concurrent scans over one history file are unsupported. Wait for it "
+            "to finish and retry.",
+            file=sys.stderr,
+        )
+        return 2
+
+
+def _run_scan(args, ap):
     paths = list(args.transcripts)
     if args.scan:
         paths.extend(scan_dir(args.scan))
@@ -1426,9 +2062,28 @@ def main(argv=None):
                 f"copies of other sessions' markers)",
                 file=sys.stderr,
             )
+        for run in path_runs:
+            if run.get("receive_orphan"):
+                print(
+                    f"⚠ {path}: receive-orphan — {run.get('run_id') or run.get('session_id')} "
+                    f"has an ACCEPTANCE write with no SPAN RECEIVE COMPLETE (05 §5.2C)",
+                    file=sys.stderr,
+                )
         runs.extend(path_runs)
         if not path_runs:
             empty += 1
+
+    # Suspension write (01 §3.4): a scan that surfaces a light-path-miss (or a
+    # shadow seam-A unique SEV≥2 finding) writes the trim-suspension record the
+    # G0 gate reads. The PARSER is the writer — no README-line-someone-notices.
+    _maybe_write_suspension(runs)
+
+    # Completion-gated ingestion (GH #36 + finding #7): a provisional (un-sealed,
+    # no terminal marker) run is NOT ingested into history — it is skipped and retried on the
+    # next quiet scan when its transcript has sealed. Terminal runs ingest; the
+    # dedup-keyed refresh in append_history/rebuild corrects any earlier row.
+    terminal_runs = [r for r in runs if not r.get("provisional")]
+    provisional = [r for r in runs if r.get("provisional")]
 
     if args.json:
         print(json.dumps(runs, indent=2))
@@ -1440,17 +2095,52 @@ def main(argv=None):
             f"{len(runs)} span run(s) in {parsed - empty} of {parsed} readable "
             f"transcript(s); {empty} had no span runs."
         )
+        if provisional:
+            print(
+                f"{len(provisional)} provisional (un-sealed) run(s) NOT "
+                f"ingested — retried on the next quiet scan (GH #36 completion gate)."
+            )
         summary = untimed_summary_line(runs)
         if summary:
             print(summary)
+        tsum = tier_summary_line(runs)
+        if tsum:
+            print(tsum)
 
-    if args.append_history and runs:
-        append_history(args.append_history, runs)
+    if args.append_history and terminal_runs:
+        append_history(args.append_history, terminal_runs)
 
     if args.rebuild_history:
-        return rebuild_history(args.rebuild_history, runs, visited)
+        return rebuild_history(args.rebuild_history, terminal_runs, visited)
 
     return 0
+
+
+# class values a scan treats as a trim-suspension trigger (spec 01 §3.4).
+_LIGHT_MISS_CLASSES = {"light-path-miss"}
+
+
+def _maybe_write_suspension(runs):
+    """Write the trim-suspension record if any scanned run carries a
+    light-path-miss catch, or a shadow seam-A unique SEV≥2 finding (01 §3.4)."""
+    for run in runs:
+        for c in run.get("catches", []):
+            cls = (c.get("class") or "").strip().lower()
+            seam = (c.get("seam") or "").strip().lower()
+            sev = (str(c.get("class", "")) + " " + str(c.get("would", ""))).lower()
+            shadow_sev = seam in ("a", "codex") and ("sev1" in sev or "sev2" in sev)
+            if cls in _LIGHT_MISS_CLASSES or shadow_sev:
+                path = write_trim_suspension(
+                    reason=f"scan surfaced class={c.get('class')} seam={c.get('seam')}",
+                    evidence_run=run.get("run_id") or run.get("session_id"),
+                )
+                print(
+                    f"⚠ trim suspension written ({path}): {c.get('class')} on "
+                    f"{run.get('run_id') or run.get('session_id')} — all runs FULL until "
+                    f"a maintainer --record-review --clear-suspension names it (01 §3.4)",
+                    file=sys.stderr,
+                )
+                return
 
 
 def rebuild_history(hist_path, runs, visited):

@@ -63,6 +63,21 @@ def tool_result_event(text, minute, second=0, tid="tu1"):
     }
 
 
+def assistant_text(text, minute, second=0):
+    """An assistant turn carrying prose text — the channel the skill emits the
+    terminal seal on (finding #8). Distinct from a tool_result (quoted body/doc)."""
+    return {
+        "type": "assistant",
+        "timestamp": ts(minute, second),
+        "requestId": f"req-a-{minute}-{second}",
+        "message": {
+            "model": "test-model",
+            "usage": {"output_tokens": 10, "input_tokens": 5},
+            "content": [{"type": "text", "text": text}],
+        },
+    }
+
+
 def analyze(events):
     runs, _ = sc.analyze_events(events, "/synthetic/fake-session.jsonl", 120.0, 1800.0)
     return runs
@@ -94,7 +109,7 @@ def main():
     ok(len(runs) == 1, "window 1: one run detected")
     r = runs[0]
     ok(r["schema_version"] == 2, "schema_version == 2")
-    ok(r["parser_version"] == "2.2", "parser_version == '2.2'")
+    ok(r["parser_version"] == "2.3", "parser_version == '2.3'")
     ok(r["run_id"] == "r-abc123", "META run_id", repr(r["run_id"]))
     ok(r["span_version"] == "0.5.0", "META span_version (out-of-order keys)", repr(r["span_version"]))
     ok(r["effort"] == "high", "META effort", repr(r["effort"]))
@@ -501,33 +516,48 @@ def main():
         ok(rc == 0 and "NOMINAL (no feedback dir — not a maintainer machine)" in out,
            "missing feedback dir → NOMINAL not-a-maintainer", out)
 
+        # governor RECALIBRATED (spec 05 §5.1): CAUTION 40 / EXHAUSTED 60 (was
+        # 20 / 40). 45 files is now the healthy-cycle range → CAUTION, not
+        # EXHAUSTED; the old 40-EXHAUSTED cried wolf at 43.
         fd = os.path.join(td, "feedback")
         os.makedirs(os.path.join(fd, "reviewed"))  # subdir must NOT be counted
-        for i in range(25):
+        for i in range(45):
             open(os.path.join(fd, f"f{i}.md"), "w").close()
         for i in range(30):
             open(os.path.join(fd, "reviewed", f"old{i}.md"), "w").close()
         rc, out = triggers(fd, os.path.join(td, "r.jsonl"))
-        ok("SPAN-REVIEW-DEBT: CAUTION" in out and "25 .md file(s)" in out,
-           "25 files (subdir excluded) + no reviews file → CAUTION", out)
+        ok("SPAN-REVIEW-DEBT: CAUTION" in out and "45 .md file(s)" in out,
+           "45 files (subdir excluded) + no reviews file → CAUTION (recalibrated 40/60)", out)
         ok("reviews file missing" in out, "missing reviews file is said out loud", out)
+        # below the new CAUTION floor stays NOMINAL — the 43-cry-wolf case
+        fd0 = os.path.join(td, "feedback0")
+        os.makedirs(fd0)
+        for i in range(30):
+            open(os.path.join(fd0, f"f{i}.md"), "w").close()
+        rc, out = triggers(fd0, os.path.join(td, "r.jsonl"))
+        ok("SPAN-REVIEW-DEBT: NOMINAL" in out and "30 .md file(s)" in out,
+           "30 files → NOMINAL under recalibrated 40 CAUTION floor", out)
 
-        for i in range(25, 45):
+        for i in range(45, 60):
             open(os.path.join(fd, f"f{i}.md"), "w").close()
         rc, out = triggers(fd, os.path.join(td, "r.jsonl"))
-        ok("SPAN-REVIEW-DEBT: EXHAUSTED" in out, "45 files → EXHAUSTED", out)
+        ok("SPAN-REVIEW-DEBT: EXHAUSTED" in out, "60 files → EXHAUSTED (recalibrated)", out)
 
         # fresh review recorded, few files → NOMINAL; stale review → CAUTION → EXHAUSTED
+        # record_review now REQUIRES --files (spec 05 §5.5); files must have left
+        # the queue (not present directly in the feedback dir).
         fd2 = os.path.join(td, "feedback2")
         os.makedirs(fd2)
         open(os.path.join(fd2, "one.md"), "w").close()
         reviews = os.path.join(td, "reviews.jsonl")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            sc.record_review("cycle-3", reviews)
+            # covers a file that is NOT in the queue (already moved) → accepted
+            rc_rr = sc.record_review("cycle-3", reviews, ["/elsewhere/reviewed-a.md"], fd2)
         row = json.loads(open(reviews).read())
-        ok(row["label"] == "cycle-3" and isinstance(row["epoch"], int) and "ts" in row,
-           "--record-review appends {ts, epoch, label}")
+        ok(rc_rr == 0 and row["label"] == "cycle-3" and isinstance(row["epoch"], int)
+           and "ts" in row and row["covered"] == 1 and row["files"] == ["reviewed-a.md"],
+           "--record-review appends {ts, epoch, label, files, covered}", json.dumps(row))
         rc, out = triggers(fd2, reviews)
         ok("SPAN-REVIEW-DEBT: NOMINAL" in out and "0.0 day(s) ago" in out,
            "1 file + fresh review → NOMINAL", out)
@@ -880,6 +910,412 @@ def main():
        "S8: one summary line per scan over allowlisted untimed events", repr(line))
     ok(sc.untimed_summary_line([r2]) is None,
        "S8: no allowlisted untimed events → no summary line")
+
+    # =====================================================================
+    # v2.3 (WS-B, 0.6.0 A1e) — emitter split, completion gate, RV monitor,
+    # probe verdict, concurrency-safe scan, record-review coverage, suspension.
+    # Every state-touching test runs under a tempdir SPAN_STATE_DIR so it never
+    # reads or writes the real ~/.claude/span-state.
+    # =====================================================================
+    sl = sc.span_lib  # span-cost.py imported span_lib; reuse that same module
+
+    # ---- grammar single-source-of-truth: span-cost re-exports span_lib's ----
+    ok(sc.parse_marker_body is sl.parse_marker_body,
+       "WS-B: span-cost parse_marker_body IS span_lib's (single source of truth)")
+    ok(sc.MARKER_RE is sl.MARKER_RE, "WS-B: MARKER_RE re-exported from span_lib")
+
+    # ---- emitter=tool corpus split (F13-iv) -----------------------------
+    em_meta = "[SPAN-META run=r-em version=0.6 effort=high tier=full]"
+    em_tool = ("[SPAN-CATCH run=r-em seam=fixity class=hash-drift emitter=tool "
+               "would=manifest row-count mismatch]")
+    em_model = "[SPAN-CATCH run=r-em seam=A class=stale-doc would=README says v0.4.0]"
+    em_events = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '%s'" % em_meta, 1, tid="tu-m"),
+        tool_result_event(em_meta, 1, 20, tid="tu-m"),
+        bash_event("echo '%s'" % em_tool, 2, tid="tu-tc"),
+        tool_result_event(em_tool, 2, 20, tid="tu-tc"),
+        bash_event("echo '%s'" % em_model, 3, tid="tu-mc"),
+        tool_result_event(em_model, 3, 20, tid="tu-mc"),
+        user_text("done", 6),
+    ]
+    rem = analyze(em_events)[0]
+    ok(rem["catch_count"] == 2, "emitter: two catches total", json.dumps(rem["catches"]))
+    emitters = sorted(c["emitter"] for c in rem["catches"])
+    ok(emitters == ["model", "tool"], "emitter: each catch carries its emitter", str(emitters))
+    ok(rem["tool_catch_count"] == 1 and rem["judging_catch_count"] == 1,
+       "emitter: tool corpus separable from judging corpus",
+       f"tool={rem['tool_catch_count']} judging={rem['judging_catch_count']}")
+
+    # ---- completion gate: provisional / sealed (GH #36) -----------------
+    # span-start ending at EOF, no step-5 mark, no seal → provisional
+    prov_events = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo working", 1, tid="tu-p"),
+        tool_result_event("still going", 1, 30, tid="tu-p"),
+    ]
+    rprov = analyze(prov_events)[0]
+    ok(rprov["provisional"] is True and rprov["sealed"] is False,
+       "gate: mid-flight span-start (EOF, no seal) is provisional", json.dumps(
+           {k: rprov[k] for k in ("provisional", "sealed")}))
+    # sealed by an explicit HANDOFF SEALED marker (assistant channel) even though the
+    # window runs to EOF. The seal is the ACTUAL emitted marker LINE in assistant text
+    # (finding #8), not the bare phrase in a tool_result.
+    sealed_eof = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo sealing", 1, tid="tu-s"),
+        tool_result_event("marked", 1, 20, tid="tu-s"),
+        assistant_text("HANDOFF SEALED — safe to /clear — 0 tasks running", 1, 30),
+    ]
+    rseal = analyze(sealed_eof)[0]
+    ok(rseal["sealed"] is True and rseal["provisional"] is False,
+       "gate: HANDOFF SEALED marker (assistant channel) at EOF → sealed, not provisional",
+       json.dumps({k: rseal[k] for k in ("provisional", "sealed")}))
+    # finding #8 — CONTENT SPOOFING: an unsealed span-start whose transcript merely
+    # QUOTES the seal line inside a Read'd body/doc (a tool_result) but never emits it
+    # in assistant text is NOT sealed. The window ends before EOF (a later human turn),
+    # so only the seal-channel guard — not truncation — keeps it provisional.
+    spoof_start = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("cat prior-handoff.md", 1, tid="tu-q"),
+        tool_result_event("… quoting the last handoff: HANDOFF SEALED — safe to /clear — "
+                          "0 tasks running …", 1, 30, tid="tu-q"),
+        user_text("actually, one more thing", 8),
+    ]
+    rspoof = analyze(spoof_start)[0]
+    ok(rspoof["sealed"] is False,
+       "gate: quoted HANDOFF SEALED phrase in a tool_result does NOT seal (finding #8)",
+       json.dumps({k: rspoof[k] for k in ("sealed", "provisional")}))
+    # A genuine span-receive completion marker (well-formed minted run id) in assistant
+    # text seals and ingests.
+    RID = "20260712T111342-72554-414800"
+    recv_sealed = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event(f"echo '[SPAN-META run={RID} version=0.6.0 effort=high tier=full links=none]'",
+                   1, tid="tu-rm"),
+        tool_result_event(f"[SPAN-META run={RID} version=0.6.0 effort=high tier=full links=none]",
+                          1, 15, tid="tu-rm"),
+        assistant_text(f"SPAN RECEIVE COMPLETE — run={RID}, battery=9/9-of-9, next action: build",
+                       1, 30),
+    ]
+    rrs = analyze(recv_sealed)[0]
+    ok(rrs["sealed"] is True and rrs["provisional"] is False,
+       "gate: SPAN RECEIVE COMPLETE marker (well-formed run id, assistant channel) → sealed",
+       json.dumps({k: rrs[k] for k in ("sealed", "provisional")}))
+    # finding #8 — SPOOF + TEMPLATE: an instrumented (SPAN-META) span-receive that only
+    # QUOTES "SPAN RECEIVE COMPLETE — run=<pasted-run-id>" (a doc/template placeholder)
+    # in a tool_result, never emitting a well-formed marker in assistant text, is NOT
+    # sealed → provisional (instrumented + unsealed), never ingested.
+    spoof_recv = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event(f"echo '[SPAN-META run={RID} version=0.6.0 effort=high tier=full links=none]'",
+                   1, tid="tu-rm2"),
+        tool_result_event(f"[SPAN-META run={RID} version=0.6.0 effort=high tier=full links=none]",
+                          1, 15, tid="tu-rm2"),
+        bash_event("cat span-receive/SKILL.md", 2, tid="tu-tmpl"),
+        tool_result_event("SPAN RECEIVE COMPLETE — run=<pasted-run-id>, battery=<m>/<r>-of-<t>, "
+                          "next action: <one line>", 2, 15, tid="tu-tmpl"),
+        user_text("hold on", 8),
+    ]
+    rsr = analyze(spoof_recv)[0]
+    ok(rsr["sealed"] is False and rsr["provisional"] is True,
+       "gate: quoted/template SPAN RECEIVE COMPLETE does NOT seal; instrumented+unsealed "
+       "→ provisional (finding #8)", json.dumps({k: rsr[k] for k in ("sealed", "provisional")}))
+    # finding #8 — TEMPLATE-ONLY META as instrumented: a run whose only SPAN-META is
+    # template form (run=$_RUN), no seal, ended BEFORE EOF, must NOT ingest as a legacy
+    # pre-marker run — it is marker-bearing (instrumented) and stays provisional.
+    template_meta_run = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=$_RUN version=0.6.0 effort=high tier=full links=none]'",
+                   1, tid="tu-tm"),
+        tool_result_event("[SPAN-META run=$_RUN version=0.6.0 effort=high tier=full links=none]",
+                          1, 30, tid="tu-tm"),
+        user_text("next unrelated thing", 8),
+    ]
+    rtm = analyze(template_meta_run)[0]
+    ok(rtm["provisional"] is True and rtm["sealed"] is False,
+       "gate: template-only SPAN-META (run=$_RUN), unsealed, stable window → provisional, "
+       "not legacy-ingested (finding #8)", json.dumps({k: rtm[k] for k in ("provisional", "sealed")}))
+    # CONTRACT (finding #7): an INSTRUMENTED run (carries a SPAN-META marker → the
+    # 0.5.0+/A1e era that is EXPECTED to seal) that ends BEFORE EOF — superseded by
+    # a later human prompt — but NEVER emits a terminal marker is provisional and is
+    # NOT ingested. A closed window is not a seal; only the terminal marker is.
+    a1e_unsealed = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo '[SPAN-META run=r-a1e version=0.6.0 effort=high tier=full links=none]'",
+                   1, tid="tu-am"),
+        tool_result_event("[SPAN-META run=r-a1e version=0.6.0 effort=high tier=full links=none]",
+                          1, 30, tid="tu-am"),
+        user_text("next unrelated thing", 8),
+    ]
+    ra1e = analyze(a1e_unsealed)[0]
+    ok(ra1e["provisional"] is True and ra1e["sealed"] is False,
+       "gate: instrumented A1e run, window closed but never sealed, is provisional (finding #7)",
+       json.dumps({k: ra1e[k] for k in ("provisional", "sealed", "run_id")}))
+    # LEGACY carve-out: a pre-marker run (no SPAN-META) never sealed by design, so a
+    # stable window (ended before EOF) is NOT provisional — it stays ingestable on
+    # its existing truncation-only path rather than being stranded forever.
+    legacy_stable = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("echo work", 1, tid="tu-x"),
+        tool_result_event("ok", 1, 30, tid="tu-x"),
+        user_text("next unrelated thing", 8),
+    ]
+    rlegacy = analyze(legacy_stable)[0]
+    ok(rlegacy["provisional"] is False and rlegacy["run_id"] is None,
+       "gate: legacy pre-marker run with a stable window is not provisional (legacy-safe)")
+    # span-start step-5 mark → sealed
+    step5 = [
+        user_text("<command-name>/span-start</command-name>", 0),
+        bash_event("span-state write STEP=5 seal", 1, tid="tu-5"),
+        tool_result_event("marked", 1, 30, tid="tu-5"),
+    ]
+    r5 = analyze(step5)[0]
+    ok(r5["sealed"] is True, "gate: step-5 mark seals a span-start")
+
+    # ---- receive-orphan (05 §5.2C) --------------------------------------
+    orphan = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        bash_event("echo accept", 1, tid="tu-a"),
+        tool_result_event("ACCEPTANCE: received 2026-07-12 run=r-o battery=9/9", 1, 30, tid="tu-a"),
+    ]
+    rorph = analyze(orphan)[0]
+    ok(rorph["receive_orphan"] is True,
+       "receive-orphan: ACCEPTANCE received with no completion signal flagged")
+    ok(any("receive-orphan" in w for w in rorph["warnings"]),
+       "receive-orphan: surfaced as a warning", json.dumps(rorph["warnings"]))
+    not_orphan = orphan[:-1] + [
+        tool_result_event("ACCEPTANCE: received run=r-o\nSPAN RECEIVE COMPLETE — run=r-o", 1, 30, tid="tu-a"),
+        user_text("done", 5),
+    ]
+    ok(analyze(not_orphan)[0]["receive_orphan"] is False,
+       "receive-orphan: completion signal present → not an orphan")
+
+    # ---- tier census surfacing (05 §5.6) --------------------------------
+    ok(sc.tier_summary_line([rem]) is not None and "full×1" in sc.tier_summary_line([rem]),
+       "tier: census line reflects SPAN-META tier=", repr(sc.tier_summary_line([rem])))
+    ok(sc.tier_summary_line([rprov]) is None, "tier: no tier → no census line")
+
+    # ---- near-miss backlog ESCALATION (05 §5.1) -------------------------
+    with tempfile.TemporaryDirectory() as td:
+        reviews = os.path.join(td, "rev.jsonl")
+        rold = datetime.now(timezone.utc) - timedelta(days=1)
+        with open(reviews, "w") as f:
+            f.write(json.dumps({"ts": rold.isoformat(), "epoch": int(rold.timestamp()),
+                                "label": "recent"}) + "\n")
+        histb = os.path.join(td, "h.jsonl")
+        with open(histb, "w") as f:
+            for i in range(6):  # 6 near-miss runs AFTER the review → ≥5 escalates
+                f.write(json.dumps({
+                    "schema_version": 2, "session_id": f"nm{i}", "skill": "span-receive",
+                    "started_at": (datetime.now(timezone.utc)).isoformat(),
+                    "near_miss_count": 1}) + "\n")
+        fdq = os.path.join(td, "fbk")
+        os.makedirs(fdq)
+        open(os.path.join(fdq, "a.md"), "w").close()  # 1 file → below file/day axes
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sc.check_triggers(fdq, reviews, histb)
+        out = buf.getvalue()
+        ok("SPAN-REVIEW-DEBT: CAUTION" in out and "escalates status to CAUTION" in out,
+           "backlog: ≥5 unreviewed near-misses escalate NOMINAL→CAUTION", out)
+
+    # ---- record-review coverage (05 §5.5) -------------------------------
+    with tempfile.TemporaryDirectory() as td:
+        reviews = os.path.join(td, "rev.jsonl")
+        fdq = os.path.join(td, "queue")
+        os.makedirs(fdq)
+        queued = os.path.join(fdq, "still.md")
+        open(queued, "w").close()
+        # naming a still-queued file → rejected, nothing written
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = sc.record_review("bad", reviews, [queued], fdq)
+        ok(rc == 1 and not os.path.exists(reviews),
+           "record-review: still-queued file rejected, no row written", buf.getvalue())
+        # no files at all → rejected
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc = sc.record_review("empty", reviews, [], fdq)
+        ok(rc == 1, "record-review: missing --files rejected")
+        # a file that has LEFT the queue → accepted, row carries coverage
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = sc.record_review("good", reviews, [os.path.join(td, "reviewed", "left.md")], fdq)
+        row = json.loads(open(reviews).read())
+        ok(rc == 0 and row["covered"] == 1 and row["files"] == ["left.md"],
+           "record-review: file that left the queue accepted with coverage", json.dumps(row))
+
+    # ---- RV monitor: flag-only, fail-open with surfaced outage -----------
+    rv_flip = [
+        user_text("<command-name>/span-receive</command-name>", 0),
+        tool_result_event("ACCEPTANCE: received run=r battery=9/9", 1, tid="tu-rv1"),
+    ]
+    flags, nprops = sc.rv_monitor(rv_flip)
+    ok(nprops == 3 and any(f["property"] == "acceptance-flip-before-battery" for f in flags),
+       "rv: acceptance-flip-before-battery flagged", json.dumps([f["property"] for f in flags]))
+    rv_complete = [tool_result_event("SPAN RECEIVE COMPLETE — run=r", 1, tid="tu-rv2")]
+    flags2, _ = sc.rv_monitor(rv_complete)
+    ok(any(f["property"] == "completion-signal-without-accepted-seal" for f in flags2),
+       "rv: completion-without-accepted-seal flagged")
+    ok(any(f["property"] == "marker-present-per-disposition" for f in flags2),
+       "rv: disposition-without-SPAN-META flagged")
+    # a clean sequence: battery THEN received, META present → no acceptance flag
+    rv_clean = [
+        tool_result_event("[SPAN-META run=r version=0.6]", 0, tid="tu-rvm"),
+        tool_result_event("battery-run seam=battery ok", 1, tid="tu-rvb"),
+        tool_result_event("ACCEPTANCE: received run=r battery=9/9\nSPAN RECEIVE COMPLETE — run=r", 2, tid="tu-rvc"),
+    ]
+    flagsc, _ = sc.rv_monitor(rv_clean)
+    ok(not any(f["property"] == "acceptance-flip-before-battery" for f in flagsc),
+       "rv: battery-before-received is not flagged", json.dumps([f["property"] for f in flagsc]))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = sc.run_rv_monitor("/no/such/transcript.jsonl")
+    # outage goes to stderr; stdout must never say "pass"
+    ok(rc == 0, "rv: monitor fails open (rc 0) on unreadable transcript")
+    buf2, err2 = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(buf2), contextlib.redirect_stderr(err2):
+        sc.run_rv_monitor("/no/such/transcript.jsonl")
+    ok("RV-MONITOR-OUTAGE" in err2.getvalue(),
+       "rv: infra outage is surfaced, never silent", err2.getvalue())
+    ok("pass" not in buf2.getvalue().lower(),
+       "rv: monitor never emits a pass verdict", buf2.getvalue())
+
+    # ---- probe verdict (GEN-2, spec 03 V1) ------------------------------
+    def read_ev(text, tool=None, tid="t"):
+        # a plain projected-context user message OR a tool_use event
+        if tool:
+            return {"type": "assistant", "timestamp": ts(1),
+                    "message": {"content": [{"type": "tool_use", "name": tool[0],
+                                             "id": tid, "input": tool[1]}]}}
+        return {"type": "user", "timestamp": ts(1), "message": {"content": text}}
+    native_ev = [read_ev("...\nSPAN-CAP-PROBE: r-1\n..."),  # sentinel projected first
+                 read_ev("", tool=("Read", {"file_path": "/x/MEMORY.md"}))]
+    v, _ = sc.probe_verdict(native_ev, project="span", probe_run="r-1")
+    ok(v == "native", "probe: sentinel before MEMORY.md Read → native", v)
+    absent_ev = [read_ev("", tool=("Read", {"file_path": "/x/MEMORY.md"})),
+                 read_ev("SPAN-CAP-PROBE: r-1")]  # only appears AFTER the read
+    v2, _ = sc.probe_verdict(absent_ev)
+    ok(v2 == "absent", "probe: sentinel only after MEMORY.md Read → absent", v2)
+    contam_ev = [read_ev("This session is being continued from a previous conversation"),
+                 read_ev("SPAN-CAP-PROBE: r-1")]
+    v3, _ = sc.probe_verdict(contam_ev)
+    ok(v3 == "indeterminate", "probe: contamination before sentinel → indeterminate", v3)
+
+    # ---- state-touching tests under a tempdir SPAN_STATE_DIR ------------
+    prev_state = os.environ.get("SPAN_STATE_DIR")
+    with tempfile.TemporaryDirectory() as td:
+        os.environ["SPAN_STATE_DIR"] = os.path.join(td, "state")
+        try:
+            # scan liveness gate (GH #36)
+            okg, msg = sc.scan_liveness_gate(None)
+            ok(okg is True, "scan-gate: no leases → clear", msg)
+            sl.lease_create("run-live")
+            okg2, msg2 = sc.scan_liveness_gate(None)
+            ok(okg2 is False and "run-live" in msg2,
+               "scan-gate: a live run lease refuses the scan", msg2)
+            okg3, msg3 = sc.scan_liveness_gate("CEO says no live spans")
+            ok(okg3 is True and "override" in msg3.lower(),
+               "scan-gate: human override proceeds (logged, not proof)", msg3)
+            audit = os.path.join(os.environ["SPAN_STATE_DIR"], "scan-audit.jsonl")
+            ok(os.path.isfile(audit) and "CEO says no live spans" in open(audit).read(),
+               "scan-gate: override logged to audit trail")
+            sl.lease_remove("run-live")
+
+            # probe verdict WRITES harness-caps.json 0600
+            hc_events = [read_ev("SPAN-CAP-PROBE: r-9"),
+                         read_ev("", tool=("Read", {"file_path": "/x/MEMORY.md"}))]
+            tf = os.path.join(td, "sess.jsonl")
+            with open(tf, "w") as f:
+                for ev in hc_events:
+                    f.write(json.dumps(ev) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = sc.run_probe_verdict(tf, project="span", probe_run="r-9")
+            hc = os.path.join(os.environ["SPAN_STATE_DIR"], "harness-caps.json")
+            rec = json.loads(open(hc).read())
+            ok(rc == 0 and rec["verdict"] == "native" and rec["probe_run"] == "r-9",
+               "probe: run_probe_verdict writes keyed harness-caps.json", json.dumps(rec))
+            ok(os.stat(hc).st_mode & 0o777 == 0o600, "probe: harness-caps.json is 0600 (SEC-3)")
+
+            # suspension write + clear (01 §3.4)
+            miss_run = dict(rem)
+            miss_run["catches"] = [{"class": "light-path-miss", "seam": "B",
+                                    "would": "light run missed a stale count", "emitter": "model"}]
+            miss_run["run_id"] = "r-miss"
+            with contextlib.redirect_stderr(io.StringIO()):
+                sc._maybe_write_suspension([miss_run])
+            susp = sc.read_trim_suspension()
+            ok(susp is not None and susp["suspended"] is True and susp["evidence_run"] == "r-miss",
+               "suspension: light-path-miss writes the trim-suspension record", json.dumps(susp))
+            ok(os.stat(sc._suspension_path()).st_mode & 0o777 == 0o600,
+               "suspension: record is 0600 (SEC-3)")
+            cleared, _ = sc.clear_trim_suspension("wrong-run")
+            ok(cleared is False and sc.read_trim_suspension() is not None,
+               "suspension: clearing needs the matching evidence_run (naming a wrong one refuses)")
+            cleared2, _ = sc.clear_trim_suspension("r-miss")
+            ok(cleared2 is True and sc.read_trim_suspension() is None,
+               "suspension: naming the live evidence_run clears it")
+
+            # completion gate END-TO-END through main(): a provisional transcript
+            # is NOT ingested; a sealed one IS.
+            hist = os.path.join(td, "hist.jsonl")
+            prov_t = os.path.join(td, "prov.jsonl")
+            with open(prov_t, "w") as f:
+                for ev in prov_events:
+                    f.write(json.dumps(ev) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                sc.main([prov_t, "--append-history", hist])
+            ok(not os.path.exists(hist) or len(open(hist).readlines()) == 0,
+               "gate: provisional run is NOT ingested into history")
+            seal_t = os.path.join(td, "seal.jsonl")
+            with open(seal_t, "w") as f:
+                for ev in sealed_eof:
+                    f.write(json.dumps(ev) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                sc.main([seal_t, "--append-history", hist])
+            ok(os.path.isfile(hist) and len(open(hist).readlines()) == 1,
+               "gate: sealed run IS ingested into history")
+            # finding #7 end-to-end: an instrumented A1e run whose window closed
+            # before EOF but never sealed is provisional → NOT appended (history
+            # stays at the single sealed row above, not two).
+            a1e_t = os.path.join(td, "a1e.jsonl")
+            with open(a1e_t, "w") as f:
+                for ev in a1e_unsealed:
+                    f.write(json.dumps(ev) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                sc.main([a1e_t, "--append-history", hist])
+            ok(len(open(hist).readlines()) == 1,
+               "gate: instrumented un-sealed A1e run is NOT ingested end-to-end (finding #7)")
+
+            # concurrent-scan exclusion via the sanctioned O_EXCL scan lease
+            # (span_lib.scan_lease): a --scan while the lease is held refuses.
+            scandir = os.path.join(td, "scanroot")
+            os.makedirs(scandir)
+            with open(os.path.join(scandir, "s.jsonl"), "w") as f:
+                for ev in sealed_eof:
+                    f.write(json.dumps(ev) + "\n")
+            with sl.scan_lease():  # simulate another scan already running
+                buf, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                    rc_scan = sc.main(["--scan", scandir])
+                ok(rc_scan == 2 and "exclusive scan lease" in err.getvalue(),
+                   "scan: a second --scan refuses while the O_EXCL scan lease is held",
+                   err.getvalue())
+            # once the lease is released, a scan proceeds
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc_scan2 = sc.main(["--scan", scandir])
+            ok(rc_scan2 == 0, "scan: released scan lease lets the next scan proceed")
+        finally:
+            if prev_state is None:
+                os.environ.pop("SPAN_STATE_DIR", None)
+            else:
+                os.environ["SPAN_STATE_DIR"] = prev_state
+
+    # ---- GEN-1: DEFAULT_FEEDBACK_DIR derived from repo root, not author path
+    ok(os.path.isabs(sc.DEFAULT_FEEDBACK_DIR)
+       and sc.DEFAULT_FEEDBACK_DIR.endswith(os.path.join("span", "dev-feedback"))
+       and "~" not in sc.DEFAULT_FEEDBACK_DIR,
+       "GEN-1: feedback dir derived from repo root (no author home path)",
+       sc.DEFAULT_FEEDBACK_DIR)
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
