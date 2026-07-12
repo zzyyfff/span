@@ -6,7 +6,7 @@ The problem: when you `/clear` or compact a long session, the agent forgets ever
 
 Span brackets that boundary with structural defenses. `/span-start` (before the clear) routes the session's facts into durable files, re-freshens the docs the next session will read first, and has the result adversarially audited by two independent reviewers. `/span-receive` (after the clear) refuses to trust any of it until it re-verifies the world *this* session, with every claim classed by its actual evidence — verified now, inherited, or unverified — never laundered together.
 
-> **Status: v0.5.3** — actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (173 runs at the 2026-07-10 rebuild, 154 feedback files, 4 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle4-review.md`](docs/cycle4-review.md).
+> **Status: live install v0.5.3; 0.6.0-dev on `main`.** The 0.6.0 "A1" batch (sound read-only helper tools + staleness prevention + security hardening) is on `main` but **not yet released** — the live install stays v0.5.3 until the release-worktree checkout. The enforcement hooks (the "e" that was in the working "A1e" name) were **pulled** after a third adversarial review found the receipt/journal/hook layer unsound; enforcement is deferred to a dedicated hardening effort. There is **no in-line acceptance-enforcement guarantee** in 0.6.0 — see [`docs/known-limitations.md`](docs/known-limitations.md). Actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity, [`SECURITY.md`](SECURITY.md) for the security policy, and [`docs/known-limitations.md`](docs/known-limitations.md) for honest bounds. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (173 runs at the 2026-07-10 rebuild, 154 feedback files, 4 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle4-review.md`](docs/cycle4-review.md).
 
 ## What ships
 
@@ -19,9 +19,30 @@ skills/span/
 ├── handoff-failure-modes.md       # the empirical failure-mode taxonomy (shipped reference)
 ├── handoff-fact-inventory.md      # the 15-category fact-type inventory (shipped reference)
 ├── handoff-action-ledger-template.md
-└── hooks/span-stop-gate.sh        # Stop hook: blocks turn ends once a mid-flight handoff goes quiet
-tools/span-cost.py                 # read-only measurement: what every span run cost, from transcripts
+└── hooks/
+    └── span-stop-gate.sh          #   Stop: blocks turn ends once a mid-flight span-START handoff goes quiet
+tools/span-cost.py                 # read-only measurement + governor + RV monitor + install/probe
+tools/span-tool.py                 # raw-evidence helpers: fixity, checkslug, terminal-state, accept, battery-run, …
+tools/span-changes.py              # staleness prevention: reconstruct (PREV-1), verify-volatile (PREV-3), lint (PREV-5)
+tools/span_lib.py                  # shared primitives: read-only allowlist, atomic markers, leases, secure-write
 ```
+
+The three helper modules are **stdlib-only** and called by the skills from the resolved
+install dir; a copied install with no `tools/` still runs — each skill step degrades to
+its manual form when a tool is absent. The tools are **read-only evidence helpers and
+convenience/consistency writers**, not an enforcement layer: the acceptance-flip tool
+(`span-tool accept`) atomically moves the body's `ACCEPTANCE:` line and the MEMORY.md
+pointer together, but it takes your adjudicated battery counts as a free string and
+**cannot verify the adjudication happened** — the honest count is the receiver's
+discipline, not a guarantee. The only always-on backstop is the **post-hoc RV monitor**
+in `span-cost.py`, which flags after the fact and never blocks. (The enforcement hooks
+that would have made the acceptance flip an in-line block were pulled from 0.6.0 — see
+the status note above and [`docs/known-limitations.md`](docs/known-limitations.md).) The
+one shipped hook, the start-side `span-stop-gate.sh`, only guards against abandoning a
+mid-flight `/span-start`; it is registered separately below. Note the **Codex audit lane
+sends artifact files to OpenAI** (disclosed before each call; a local sub-agent
+substitute is offered) — see [`SECURITY.md`](SECURITY.md) and
+[`docs/known-limitations.md`](docs/known-limitations.md).
 
 **Requirements:** Claude Code, `git`, `python3`. Paths below are macOS-shaped (`~/.claude/...`); adjust for your platform.
 

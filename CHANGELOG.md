@@ -1,5 +1,105 @@
 # Changelog
 
+## Unreleased — 0.6.0 — "A1": tested read-only helper tools + staleness prevention + security hardening
+
+The 0.6.0 batch turns span's hardest-won skill-text disciplines into **mechanized,
+tested tools** — sound read-only helpers, upstream staleness *prevention*, and a
+security-surface pass. Prose orchestration stays the build medium; the tools remove the
+fabrication and drift seams that judgment alone kept missing, and feed the model
+evidence rather than substituting a verdict for it. Three stdlib-only modules under
+`tools/` join `span-cost.py`, each with a sibling test suite summed by
+`tools/run_tests.sh`. **Merging does not ship this** — the live install becomes 0.6.0
+only via the release-worktree checkout; live stays v0.5.3 until then. This build bumps
+the working version to **0.6.0-dev**, not a release tag.
+
+> **The enforcement layer (the "e" in the working "A1e" name) was PULLED.** A third
+> adversarial review found the receipt/journal/hook enforcement layer unsound — three
+> review rounds did not converge on a design that made the acceptance-flip block
+> trustworthy (the receipts and journals it gated on were themselves agent-writable
+> authority, so the "gate" could be satisfied without the work behind it). The two
+> enforcement hooks (`span-accept-gate.sh`, `span-receive-stop-gate.sh`), their tests,
+> and their `INSTALL.md` are **removed from this build**. 0.6.0 ships as **A1**: sound
+> read-only helper tools + staleness prevention + the governor and post-hoc RV monitor,
+> with **no in-line acceptance-enforcement guarantee**. The acceptance-flip tools are
+> convenience/consistency writers, not a security boundary. Enforcement is **deferred to
+> a dedicated hardening effort** (threat model + capability separation so receipts and
+> journals are not agent-writable authority + fault injection) — see
+> `docs/known-limitations.md`. The pre-existing start-side Stop gate
+> (`span-stop-gate.sh`, quiet-handoff abandonment) is unaffected and stays.
+
+### Added
+- **`tools/span-tool.py` — the raw-evidence helper CLI** (`fixity`, `checkslug`,
+  `terminal-state`, `accept`, `mark`, `battery-run`, `worldstate`, `census`,
+  `filter-findings`). Every subcommand emits **facts, never a verdict** across the
+  tool→model boundary; the only computed conclusions are deterministic safety interlocks
+  over independently-verified predicates (terminal-state's live-task count, fixity's
+  row-count assertion), and those print their underlying facts beside the conclusion.
+- **`tools/span-changes.py` — staleness-prevention tooling** (spec 07):
+  `reconstruct` (PREV-1 deterministic session-change reconstruction with three-state
+  fail-loud output — `CHANGES` / `NO-CHANGES` / `INSPECTION-FAILED`, so "could not look"
+  is never rendered "nothing changed"), `verify-volatile` (PREV-3 seal-time
+  re-derivation of quoted volatile tokens through the read-only allowlist), and `lint`
+  (§4 item 8 + PREV-5 L3/L4/L5 de-stale detectors).
+- **`tools/span_lib.py` — shared primitives** (F13 build contracts): the read-only
+  allowlist + vector exec (no shell interpolation), atomic dedup-keyed marker append with
+  `emitter=tool`, O_EXCL locks, heartbeat leases, the single declared durable-store
+  inventory, and `chmod 600`/`700` secure-write helpers (SEC-3).
+- **Two-phase transactional acceptance (PREV-2 + 05 §5.2 Change B).** The receiver flips
+  `pending → receiving` when the receive starts and `receiving → received` only at the
+  completion signal, via `span-tool accept` — a **convenience/consistency writer** that
+  rewrites the body's `ACCEPTANCE:` line **and** the MEMORY.md index pointer's state
+  field together atomically (one locked, verify-or-rollback edit), so the body and index
+  never diverge. It needs the MEMORY.md pointer to link by basename and carry exactly one
+  `state:` field — a unique target to flip; a missing/duplicate pointer makes it decline
+  rather than guess. This narrows the turn-end-mid-receive class and closes the
+  body-vs-index divergence window, but it is **NOT a security boundary**: it takes the
+  adjudicated battery counts as a free string and cannot verify the adjudication
+  happened. The honest count is the receiver's discipline, not the tool's guarantee.
+- **Security surface (spec 04):** `SECURITY.md` at repo root (scope, private reporting,
+  90-day coordinated disclosure, the allowlist/no-shell posture, state-dir permissions);
+  `docs/known-limitations.md` (single-user trust model, GH #9 cross-worktree limitation
+  per the 06 memo, Codex data egress, the pulled enforcement layer + the
+  acceptance-flip-tools-are-not-a-security-boundary bound, advisory concurrency,
+  staleness-floor honesty).
+- **GEN-2 memory-projection fallback (spec 03):** span-receive now labels MEMORY.md
+  content per the per-install `harness-caps.json` probe verdict (V2) and adds a
+  CLAUDE.md marked-pointer fallback to the discovery chain when projection is `absent`
+  (V3). The 24KB index gate degrades to advisory-with-reason rather than no-op'ing.
+
+### Changed
+- **Skill wiring (`span-start`, `span-receive`) — the frozen tool surface is now called
+  from the exact steps it mechanizes.** span-start: `checkslug` at the audit-namespace
+  boundary (SEC-1); `fixity generate`/`verify` replace the inline `for f in $_ARTIFACTS`
+  seam-read manifest loops (SEC-2 / GH #37 — the empty-manifest-diffs-clean SEV1 becomes
+  structurally impossible); `fixity verify-from-body` replaces the extract-and-execute
+  fixity self-test (SEC-5 — parses body manifest rows as data, never executes them);
+  `span-changes reconstruct`/`lint` run before the de-stale pass; `span-changes
+  verify-volatile` at seal; `terminal-state` renders the one-state seal line; per-run
+  leases + a background-task ledger; the SEC-4 egress disclosure before Codex.
+  span-receive: `battery-run` + `worldstate` execute the battery (model still adjudicates
+  every pair); `fixity verify-from-body`; two-phase `accept`; `terminal-state`;
+  `filter-findings` + `-s read-only` + boundary preamble on the measurement pass (SEC-5).
+  All judgment steps — orientation, adjudication, staleness disposition — remain prose.
+- **Unambiguous terminal state (spec 05 §5.2b).** Both skills' seal/completion lines name
+  ONE checkable state (`HANDOFF SEALED — safe to /clear — 0 tasks running` or `NOT safe …
+  waiting on <task>`), asserted from `terminal-state`, never model recall. A clear/end
+  authorization and an in-flight/trailing-work statement are mutually exclusive in one
+  message; all severity findings surface before the terminal line.
+- **Battery-authoring rules (spec 05 §5.4).** Rows must name an INVARIANT, not a count of
+  a concurrently-growing set, and be written in executor-runnable shape (single
+  allowlisted vector commands — no pipes, redirects, `$(…)`, `git -C`, or interpreter
+  one-liners) so `battery-run` can execute them; rows that need shell features are marked
+  model-adjudicated. `census`/`fixity generate` replace `| wc -l` and hand-rolled loops.
+- **Writer conventions (spec 07 PREV-4):** as-of stamps on status words, one-home rule,
+  stable keys — added as explicit skill-text conventions.
+- **Review-debt governor recalibration (spec 05 §5.1):** CAUTION 40 / EXHAUSTED 60
+  (from 20/40), day axes unchanged; provisional priors pending the build-time
+  file-accumulation derivation recorded in the constants comment.
+- **Concurrency-safe scan + RV monitor (spec 05 §5.3, GH #36; spec 03 V1; parser to
+  v2.3):** lease-gated `--scan`, the `--rv-monitor` post-hoc safety-property pass, the
+  `--probe-verdict` install capability probe, and `--record-review` coverage
+  (`--files`/`--files-glob`, rejecting a record that names still-queued files).
+
 ## 0.5.3 — 2026-07-10 — review cycle 4 · instrument integrity (parser v2.2) · authoring + seal completeness
 
 Cycle 4's full intake: a 28-file corpus review (plus the accumulated instrumented history)
