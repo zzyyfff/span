@@ -1,5 +1,9 @@
 # 01 — Light-path trim spec (v2 — revised after Sol cross-exam, 2026-07-11)
 
+**DECIDED: adopt as specced, in full (CEO, 2026-07-12)** — the pack-index decision
+point 3 ("trim aggressiveness") selected this spec's recommended shape without
+weakening: G0–G6 gate, T1–T3, machine-state suspension, randomized validation.
+
 **Objective served:** minimize total unattended wall-clock time subject to not raising
 silent-failure risk ([[span-objective-and-measurement]]). Per the ratchet directive
 (cycle4-review.md:139-143), every trim carries a cost/risk ledger row and a

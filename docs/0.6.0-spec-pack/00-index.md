@@ -1,14 +1,13 @@
 # 0.6.0 spec pack — index
 
-**Status: v2 — Sol cross-exam DONE, all 20 findings applied. MERGE HELD (CEO,
-2026-07-11): PR #35 stays open until (a) the mechanization investigation's Phase-2
-synthesis dispositions this pack — it may reorder priorities (e.g. progressive
-prose disclosure vs spec-01's seam tiering as the primary time lever) and choose
-build medium (prose / helper tools / driver) — and (b) the CEO's four decision
-points below are decided. Trigger for merge: Phase-2 output = "merge as-is +
-medium addendum" or a v3 revision, plus CEO word. Charter:
-`~/.claude/audits/span/mechanization-investigation-20260711/plan.md`. No spec here
-proceeds to BUILD before that gate regardless of merge state.**
+**Status: v2.2 — MERGE GATE CLEARED 2026-07-12.** Both hold conditions met:
+(a) Phase-2 disposition ratified (build medium = prose + A1e tested tools;
+`~/.claude/audits/span/mechanization-investigation-20260711/phase2-synthesis.md`
+§9b, CEO 2026-07-12) and (b) all four CEO decision points DECIDED 2026-07-12
+(stamps inline below). Build may proceed on the merged pack.
+*(Superseded hold text, kept for history: v2 held the merge on the Phase-2
+disposition + the four decisions, per CEO 2026-07-11. Charter:
+`~/.claude/audits/span/mechanization-investigation-20260711/plan.md`.)*
 Written 2026-07-11 (Fable 5 synthesis; instrument-dated 2026-07-11T10:20:59+0700);
 revised same session after the GPT-5.6-Sol adversarial pass (20 findings, 4 CRITICAL
 — findings preserved verbatim at
@@ -44,17 +43,21 @@ design time.
 | `07-staleness-prevention.md` | Staleness prevention upstream of detection (deterministic change-reconstruction, atomic accept+pointer, seal re-verify, 3 writer conventions, L3/L4 lints) | 0.6.0 batch (added v2.1) |
 | `../1.0-bar.md` | The 1.0 claim-gate, codified (both bars of the fork made explicit) | standing doc from merge |
 
-## Decision points reserved for the CEO (everything else is engineering)
+## Decision points reserved for the CEO — ALL DECIDED (CEO, 2026-07-12)
 
-1. **The 1.0 fork** — public-worthy flip decoupled earlier (mid-bake, at 0.7.0) vs
-   held to the validated-time-savings bar (~Sept). Codified as Bar A / Bar B in
-   `../1.0-bar.md`; decide by 0.6.0 ship, not before.
-2. **GH #9 in or out of 1.0** — memo at `06-…`; recommendation: OUT (documented
-   limitation).
-3. **Trim aggressiveness** — `01-…` recommends: single-seam light path (keep Seam B),
-   short-form inventory, re-audit cap 1, all gated on mechanical eligibility.
-4. **Governor constants** — `05-…` recommends CAUTION 40 files / EXHAUSTED 60 (time
-   axes unchanged).
+1. **The 1.0 fork — DECIDED: DECOUPLE.** Public flip at ~0.7.0 on Bar A alone
+   (security/hygiene checklist, this-session-fresh verifications), disclosed as
+   "1.0 claim pending the frozen window"; the v1.0.0 tag still requires Bar B.
+   Stamped in `../1.0-bar.md`.
+2. **GH #9 — DECIDED: OUT of 1.0.** Ship as a documented known limitation (all six
+   digest-enumerated points, memo at `06-…`); GH #9 stays open, milestone post-1.0.
+3. **Trim aggressiveness — DECIDED: adopt as specced** (`01-…` in full: G0–G6 gate,
+   T1 seam tiering with randomized shadow, T2 verified-chain delta bodies, T3
+   edit-conditioned re-audit, machine-state suspension, within-release randomized
+   validation).
+4. **Governor constants — DECIDED: CAUTION 40 / EXHAUSTED 60 as provisional priors**
+   + the build-time data derivation from actual review-cycle accumulation (`05-…`
+   §5.1); day axes unchanged (14/30).
 
 ## Provenance discipline
 

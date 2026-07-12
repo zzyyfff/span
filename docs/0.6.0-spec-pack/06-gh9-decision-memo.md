@@ -1,7 +1,10 @@
 # 06 — GH #9 (worktree-aware handoffs): in/out decision memo
 
-**Decision owner: CEO. Recommendation: OUT of 1.0 — ship as a documented known
-limitation.** One page; evidence from the 2026-07-11 GH-9 digest.
+**DECIDED: OUT of 1.0 (CEO, 2026-07-12)** — ship as a documented known limitation
+per this memo's recommendation; the six-point limitation text below becomes 0.6.0
+build content; GH #9 stays open, milestone post-1.0.
+*(Original framing: decision owner CEO; recommendation OUT. One page; evidence from
+the 2026-07-11 GH-9 digest.)*
 
 ## What it is
 

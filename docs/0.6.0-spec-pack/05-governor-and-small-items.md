@@ -9,6 +9,9 @@ derivation): CAUTION ≥20 files or ≥14 days; EXHAUSTED ≥40 files or ≥30 d
 below one review-cycle's normal accumulation → it cried wolf at 43 while the process
 was healthy.
 
+**DECIDED (CEO, 2026-07-12, pack-index decision point 4):** CAUTION 40 / EXHAUSTED 60
+as provisional priors + the build-time derivation below; day axes unchanged (14/30).
+
 **Change (v2 — derivation corrected per Sol finding 16):** v1 derived from run-row
 cadence (4.68 rows/day), which conflates rows with files — 173 rows are 86 starts +
 87 receives, and feedback files are mode-gated, not one-per-row. The correct basis is
