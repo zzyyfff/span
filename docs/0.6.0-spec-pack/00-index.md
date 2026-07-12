@@ -20,7 +20,14 @@ body; acceptance became two-phase (receiving → received).
 Inputs: 8 read-only mining digests (Sonnet workers, workflow run `wf_bc3d8e57-afa`),
 persisted at `~/.claude/audits/span/0.6.0-design-20260711/digests/`; the road-to-1.0
 plan + adversarial critique at `~/.claude/audits/span/road-to-1.0-20260710/`; the
-2026-07-10 #2 handoff body's 0.6.0 candidate list. Per the plan's §4 rule, every spec
+2026-07-10 #2 handoff body's 0.6.0 candidate list.
+**v2.1 (2026-07-12): spec 07 added** — staleness prevention, CEO-directed and
+CEO-ratified same day (content addition authorized by the decision owner; the
+merge-hold and the four decision points below are UNCHANGED by it). Cross-model
+adversarially examined same day (codex/gpt-5.5: 16 findings, 7 HIGH, all applied —
+raw at `~/.claude/audits/span/0.6.0-design-20260711/codex-spec07-crossexam-findings-20260712.txt`).
+Evidence basis: the Phase-3a F4 marker-mapping + staleness root-cause analysis in
+`~/.claude/audits/span/mechanization-investigation-20260711/`. Per the plan's §4 rule, every spec
 here is meant to be **buildable verbatim by a cheap tier** — Fable spends once, at
 design time.
 
@@ -34,6 +41,7 @@ design time.
 | `04-security.md` | SEC-1..5 + zsh SEV1 fix + fixity-selftest scoping + SECURITY.md | 0.6.0 batch (SEC-1/2/5 precede any public flip) |
 | `05-governor-and-small-items.md` | Governor recalibration; turn-end-mid-receive rule; advisory concurrency lock; deferred polish | 0.6.0 batch |
 | `06-gh9-decision-memo.md` | GH #9 worktree handoffs: in/out decision memo for the CEO | CEO decision at spec review |
+| `07-staleness-prevention.md` | Staleness prevention upstream of detection (deterministic change-reconstruction, atomic accept+pointer, seal re-verify, 3 writer conventions, L3/L4 lints) | 0.6.0 batch (added v2.1) |
 | `../1.0-bar.md` | The 1.0 claim-gate, codified (both bars of the fork made explicit) | standing doc from merge |
 
 ## Decision points reserved for the CEO (everything else is engineering)
