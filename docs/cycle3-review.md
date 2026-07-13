@@ -14,7 +14,7 @@ That drift is itself a finding: the trigger lived in memory files with nothing e
 
 ## 2. What the baseline says (defended numbers)
 
-**Corpus:** 68 feedback files; 63 on v0.4.0 stamps; writer-stamp compliance 63/63 on v0.4.0 (the 5 unstamped are all old-build — the 0.4.0 gate works). Project mix: project-C 26, project-B 25, project-D 8, span itself 6, project-E 2, project-F 1 → **91% non-span**, exactly the calibration data the measurement plan asked for. Corpus totals: **312 catches, 123 near-misses** (extraction counts; deduplicated classes in the local intake report).
+**Corpus:** 68 feedback files; 63 on v0.4.0 stamps; writer-stamp compliance 63/63 on v0.4.0 (the 5 unstamped are all old-build — the 0.4.0 gate works). Project mix (other-project names anonymized): project-C 26, project-B 25, project-D 8, span itself 6, project-E 2, project-F 1 → **91% non-span**, exactly the calibration data the measurement plan asked for. Corpus totals: **312 catches, 123 near-misses** (extraction counts; deduplicated classes in the local intake report).
 
 **Cost (118 runs, parser):** span-start median **15m26s** unattended (p90 33m); span-receive median **4m33s** (p90 19m). The dual-seam audit alone is **median 43% of span-start time (~7m)** — stable across eras, and the single biggest time lever in the system. Era split shows v0.4.0 is not slower than the pre-release build (start median actually −1m).
 

@@ -31,7 +31,7 @@ symptom, not a closed issue. The six points that matter:
 4. **The defect surface is asymmetric:** cross-worktree *read* works (the harness
    projects the main worktree's memory for any worktree session); *write* is what
    fragments — `span-start` writes keyed to slugified-cwd, which from a non-main worktree
-   lands where no receiver ever looks. Confirmed live once (an `secondary-project`
+   lands where no receiver ever looks. Confirmed live once (a secondary-project
    worktree received the wrong repo's handoff).
 5. **After a worktree merge, `git -C <main-repo> pull`** — the skill-install symlink
    targets the main worktree's tree; worktree merges do not auto-update it.

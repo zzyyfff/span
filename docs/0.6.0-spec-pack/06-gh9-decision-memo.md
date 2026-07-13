@@ -12,7 +12,7 @@ No explicit handoff↔worktree association model. The stop-gate is keyed
 deterministically (git toplevel); handoff **memory** is keyed by agent-judgment slug.
 The two can disagree; from a non-main worktree, the harness *reads* memory keyed to
 the main worktree while span-start *writes* keyed to slugified-cwd → a handoff can
-land where no receiver ever looks. Confirmed live once (an `secondary-project`
+land where no receiver ever looks. Confirmed live once (a secondary-project
 worktree received the wrong repo's handoff). The 2026-06 pilot concluded: span dev
 moved back to the main worktree, where the bug cannot occur (cwd-slug ==
 projected-slug == canonical store).
