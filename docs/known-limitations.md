@@ -89,9 +89,9 @@ substituted for the thing it was supposed to prove, which is the exact failure c
 exists to prevent. Shipping it would have been an enforcement *claim* without an
 enforcement *guarantee*, which misleads worse than shipping no gate at all.
 
-0.6.0 therefore ships as **A1**: sound read-only helper tools + staleness prevention + the
+0.6.0 therefore ships as **A1**: sound helper tools + staleness prevention + the
 review-debt governor + the post-hoc RV monitor, with **no in-line acceptance-enforcement**.
-Enforcement is **deferred to a dedicated hardening effort** — not abandoned. That effort's
+Enforcement is **deferred to a dedicated hardening effort** ([GH #38](https://github.com/zzyyfff/span/issues/38)) — not abandoned. That effort's
 gate is a design that clears all three of: (1) an explicit **threat model** for the
 handoff channel; (2) **capability separation** so receipts and journals are not
 agent-writable authority (the writer of a receipt cannot be the party the receipt is
