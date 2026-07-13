@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — 0.6.1 — governor feedback-dir fix (GH #41)
+
+Fixes the two defects the v0.6.0 validation window caught in its first minutes
+(GH #41, found by running the suite in the release worktree immediately after the
+release checkout; v0.6.0 was rolled back to v0.5.3 the same day):
+
+- **`tools/span-cost.py`: `SPAN_DEV_FEEDBACK_DIR` now takes precedence over the
+  repo-root derivation** for the default feedback dir. On a split dev/release
+  install (the README's recommended tag-pinned release worktree), the live
+  install's governor counted its own checkout's empty `dev-feedback/` while
+  feedback files were written to the dev repo per the skill text's
+  `${SPAN_DEV_FEEDBACK_DIR:-…}` chain — the review-debt banner read NOMINAL
+  regardless of the real queue. Counter and writer now resolve the same
+  directory from the same source of truth; repo-root stays the default when the
+  env var is unset (the GEN-1 public-checkout posture is unchanged). Explicit
+  `--feedback-dir` still wins.
+- **GEN-1 test de-brittled**: the assertion encoded the checkout *directory
+  name* (`endswith("span/dev-feedback")`), going SUITE RED in any
+  differently-named checkout — including the release worktree itself. It now
+  asserts the derived path against THIS checkout's repo root under a controlled
+  env, plus a new assertion that the env var override wins.
+
 ## 0.6.0 — 2026-07-13 — "A1": tested helper tools + staleness prevention + security hardening
 
 The 0.6.0 batch turns span's hardest-won skill-text disciplines into **mechanized,
@@ -10,8 +32,11 @@ evidence rather than substituting a verdict for it. Three stdlib-only modules un
 `tools/` join `span-cost.py`, each with a sibling test suite summed by
 `tools/run_tests.sh`. Merged to `main` 2026-07-12 as a single clean commit (PR #39,
 `64d1e12`, suite 482 green); **released 2026-07-13** via the release-worktree checkout
-of tag `v0.6.0` (merging is not shipping — the checkout is the release act; rollback:
-`checkout v0.5.3`).
+of tag `v0.6.0` (merging is not shipping — the checkout is the release act) — and
+**rolled back to v0.5.3 the same day** when the validation window's first suite run in
+the release worktree caught GH #41 (governor feedback-dir regression on split
+dev/release installs + a checkout-name-sensitive test). 0.6.1 carries the fix and
+re-releases the batch.
 
 > **The enforcement layer (the "e" in the working "A1e" name) was PULLED.** A third
 > adversarial review found the receipt/journal/hook enforcement layer unsound — three

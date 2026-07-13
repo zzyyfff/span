@@ -208,7 +208,13 @@ CAUTION_NEARMISS_BACKLOG = 5
 # hard-pinned to an author's home path. On a public checkout the dir simply does
 # not exist and --check-triggers reports NOMINAL (not-a-maintainer), instead of
 # leaking "~/Developer/tooling/span" into every help string and error.
-DEFAULT_FEEDBACK_DIR = os.path.join(os.path.dirname(_HERE), "dev-feedback")
+# GH #41: SPAN_DEV_FEEDBACK_DIR (the same env var the skill-text writer resolves
+# first) takes precedence — on a split dev/release install the tool otherwise
+# counts its own checkout's empty dev-feedback/ while feedback is written to the
+# dev repo, and the governor goes silently blind. Counter and writer must
+# resolve the same directory from the same source of truth.
+DEFAULT_FEEDBACK_DIR = (os.environ.get("SPAN_DEV_FEEDBACK_DIR")
+                        or os.path.join(os.path.dirname(_HERE), "dev-feedback"))
 DEFAULT_REVIEWS = "~/.claude/span-measurements/reviews.jsonl"
 DEFAULT_HISTORY = "~/.claude/span-measurements/history.jsonl"
 

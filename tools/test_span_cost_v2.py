@@ -1311,11 +1311,43 @@ def main():
                 os.environ["SPAN_STATE_DIR"] = prev_state
 
     # ---- GEN-1: DEFAULT_FEEDBACK_DIR derived from repo root, not author path
-    ok(os.path.isabs(sc.DEFAULT_FEEDBACK_DIR)
-       and sc.DEFAULT_FEEDBACK_DIR.endswith(os.path.join("span", "dev-feedback"))
-       and "~" not in sc.DEFAULT_FEEDBACK_DIR,
-       "GEN-1: feedback dir derived from repo root (no author home path)",
-       sc.DEFAULT_FEEDBACK_DIR)
+    # (GH #41: assert against THIS checkout's derived path, never a
+    # checkout-name suffix — endswith("span/dev-feedback") went RED in any
+    # differently-named checkout, e.g. the tag-pinned release worktree. Load
+    # a fresh module copy under a controlled env so the assertion is hermetic
+    # w.r.t. the caller's SPAN_DEV_FEEDBACK_DIR.)
+    def _load_sc_with_env(feedback_env):
+        prev = os.environ.pop("SPAN_DEV_FEEDBACK_DIR", None)
+        if feedback_env is not None:
+            os.environ["SPAN_DEV_FEEDBACK_DIR"] = feedback_env
+        try:
+            spec_gen1 = importlib.util.spec_from_file_location(
+                "span_cost_gen1", os.path.join(HERE, "span-cost.py"))
+            mod = importlib.util.module_from_spec(spec_gen1)
+            spec_gen1.loader.exec_module(mod)
+            return mod
+        finally:
+            if prev is None:
+                os.environ.pop("SPAN_DEV_FEEDBACK_DIR", None)
+            else:
+                os.environ["SPAN_DEV_FEEDBACK_DIR"] = prev
+
+    _sc_noenv = _load_sc_with_env(None)
+    ok(os.path.isabs(_sc_noenv.DEFAULT_FEEDBACK_DIR)
+       and _sc_noenv.DEFAULT_FEEDBACK_DIR == os.path.join(os.path.dirname(HERE), "dev-feedback")
+       and "~" not in _sc_noenv.DEFAULT_FEEDBACK_DIR,
+       "GEN-1: feedback dir derived from THIS repo root (env unset; no author home path)",
+       _sc_noenv.DEFAULT_FEEDBACK_DIR)
+
+    # ---- GH #41: the writer's env var wins over the repo-root derivation, so
+    # counter and writer resolve the same directory on split dev/release
+    # installs (otherwise the live governor counts its own checkout's empty
+    # dev-feedback/ and goes silently blind).
+    with tempfile.TemporaryDirectory() as _envdir:
+        _sc_env = _load_sc_with_env(_envdir)
+        ok(_sc_env.DEFAULT_FEEDBACK_DIR == _envdir,
+           "GH #41: SPAN_DEV_FEEDBACK_DIR env overrides repo-root default",
+           _sc_env.DEFAULT_FEEDBACK_DIR)
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
