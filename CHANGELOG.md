@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — 2026-07-13 — "A1": tested read-only helper tools + staleness prevention + security hardening
+## 0.6.0 — 2026-07-13 — "A1": tested helper tools + staleness prevention + security hardening
 
 The 0.6.0 batch turns span's hardest-won skill-text disciplines into **mechanized,
 tested tools** — sound read-only helpers, upstream staleness *prevention*, and a
@@ -23,8 +23,8 @@ of tag `v0.6.0` (merging is not shipping — the checkout is the release act; ro
 > read-only helper tools + staleness prevention + the governor and post-hoc RV monitor,
 > with **no in-line acceptance-enforcement guarantee**. The acceptance-flip tools are
 > convenience/consistency writers, not a security boundary. Enforcement is **deferred to
-> a dedicated hardening effort** (threat model + capability separation so receipts and
-> journals are not agent-writable authority + fault injection) — see
+> a dedicated hardening effort** (GH #38: threat model + capability separation so
+> receipts and journals are not agent-writable authority + fault injection) — see
 > `docs/known-limitations.md`. The pre-existing start-side Stop gate
 > (`span-stop-gate.sh`, quiet-handoff abandonment) is unaffected and stays.
 
