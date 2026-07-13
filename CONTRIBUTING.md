@@ -6,14 +6,21 @@ mechanics; [`docs/PLAN.md`](docs/PLAN.md) covers the design doctrine.
 
 ## Dev setup
 
+Fork the repo on GitHub (external contributors won't have push access here), then:
+
 ```bash
-git clone https://github.com/zzyyfff/span && cd span
+git clone https://github.com/<you>/span && cd span
 bash tools/run_tests.sh   # expect: SUITE GREEN — <N> assertions across all present suites
 ```
 
-That's the whole setup: the tools under `tools/` are Python 3 standard library only —
-no packages, no lockfile, no build step. Every tool module has a sibling
-`test_*.py`; `run_tests.sh` sums them and prints one SUITE GREEN/RED line.
+After cloning, the test suite is that one command: the tools under `tools/` are Python
+standard library only (**Python ≥ 3.9**; the runner needs `bash`) — no packages, no
+lockfile, no build step. Every tool module has a sibling `test_*.py`. Note
+`run_tests.sh` does **not** auto-discover suites — a new `test_*.py` must be added to
+the `SUITES` list in that script or it will be silently skipped while SUITE GREEN
+still prints.
+
+Work on a branch in your fork, push there, and open a PR against `main`.
 
 ## The freeze rule (read before proposing changes)
 
@@ -37,9 +44,12 @@ claims mean anything. Practically:
   *different* model/reviewer with an explicitly adversarial prompt before merge, and
   the findings + dispositions go in the PR body. If you can't run one, say so in the
   PR — a maintainer will.
-- **Fail loud, never open.** A tool that cannot verify something must say so
+- **Fail loud, never open.** A *tool* that cannot verify something must say so
   distinctly (`INSPECTION-FAILED`, `CONFIG-ERROR`), never render it as the healthy
-  case. PRs that add a silent fallback will be asked to make it loud.
+  case. PRs that add a silent fallback will be asked to make it loud. (Known scoped
+  exception: the optional `span-stop-gate.sh` hook deliberately fails open when its
+  interpreter or state is unavailable — an availability-over-blocking choice for a
+  best-effort guard; don't cite it as precedent for tools.)
 - **Facts, not verdicts.** Tools emit evidence across the tool→model boundary; the
   model adjudicates. Avoid adding tool output that *concludes* on the model's behalf.
 
@@ -51,10 +61,13 @@ is gitignored (only `.gitkeep` is tracked) and raw feedback must never be commit
 pushed; it invariably contains personal project detail. Sanitized distillations reach
 the repo via normal PRs.
 
-If you run a **split install** (dev clone + tag-pinned release worktree, as the README
-recommends), export `SPAN_DEV_FEEDBACK_DIR` as an **absolute** path so the writer and
-the review-debt governor resolve the same queue — see the README's install section and
-GH #41 for why.
+If you enable dev feedback, **always export `SPAN_DEV_FEEDBACK_DIR` as an absolute
+path to your clone's `dev-feedback/`** — don't rely on defaults. The skill-text
+writer's fallback assumes the original author's clone location, and the governor's
+fallback assumes its own checkout; on any contributor machine (and especially a split
+dev/release install) those can be three different places. One explicit env var makes
+the writer and the review-debt governor resolve the same queue — see the README's
+install section and GH #41 for the failure this prevents.
 
 ## Security
 
@@ -65,9 +78,9 @@ claiming less than we enforce is a bug here, the same as code.
 
 ## Where to help
 
-- Open issues are the map — notably #9 (worktree-aware handoffs, a documented known
-  limitation) and #38 (the enforcement-layer redesign, scheduled post-1.0 with its
-  requirements written in the issue).
+- The issue tracker is the map — each substantial deferred effort carries its
+  scope, requirements, and schedule in its own issue (at writing: #9 worktree-aware
+  handoffs, #38 enforcement-layer redesign; check the tracker for current state).
 - Portability reports are gold: span is developed on macOS + zsh against Claude Code;
   a reproducible "this path/convention doesn't hold on my setup" issue with the
   failing command output is a first-class contribution.

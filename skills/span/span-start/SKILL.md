@@ -898,7 +898,7 @@ Write the debrief in chat (always); in dev mode, also write it to the dev-feedba
 as `YYYY-MM-DD-<source>-sender-feedback.md` — at THIS step, not post-hoc after `/clear`
 is already queued. The forcing-function value comes from the act of writing — preserved
 in either mode. Make `<source>` a **distinctive project/worktree token** (e.g.
-`here-evening`, `assistant-models`), not a bare date+role: two runs the same day with a
+`myproj-evening`, `myproj-models`), not a bare date+role: two runs the same day with a
 generic source collide, and a single-`>` write would clobber the earlier file. When in
 doubt, append a short scope word — the filename is the only thing keeping two same-day
 runs apart.

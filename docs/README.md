@@ -12,7 +12,7 @@ moment, superseded by later ones and by the CHANGELOG).
 |---|---|
 | [`troubleshooting.md`](troubleshooting.md) | Install/first-run problems, version checks, upgrade + rollback, FAQ |
 | [`known-limitations.md`](known-limitations.md) | The honest bounds: trust model, what is and is NOT enforced, disclosed risks |
-| [`1.0-bar.md`](1.0-bar.md) | What the project requires of itself before claiming 1.0 |
+| [`1.0-bar.md`](1.0-bar.md) | What the project requires of itself before claiming 1.0 (the *criteria* stand; item statuses are a 2026-07-10 snapshot — several have since moved, see CHANGELOG) |
 | [`PLAN.md`](PLAN.md) | The architecture + failure-mode taxonomy span is designed against (doctrine current; some command mechanics superseded — see its banner) |
 
 ## Build-history — the working record (insider shorthand)

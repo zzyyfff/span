@@ -191,4 +191,4 @@ Span improves at release cadence, not per-user runtime: contributors dogfood, ac
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) — dev setup is one command (`bash tools/run_tests.sh`), and the file explains the freeze rule that governs when structural changes can land. Docs guide: [`docs/README.md`](docs/README.md). License: [MIT](LICENSE).
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) — after cloning, the test suite is one command (`bash tools/run_tests.sh`), and the file explains the freeze rule that governs when structural changes can land. Docs guide: [`docs/README.md`](docs/README.md). License: [MIT](LICENSE).
