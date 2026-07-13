@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.6.0 — "A1": tested read-only helper tools + staleness prevention + security hardening
+## 0.6.0 — 2026-07-13 — "A1": tested read-only helper tools + staleness prevention + security hardening
 
 The 0.6.0 batch turns span's hardest-won skill-text disciplines into **mechanized,
 tested tools** — sound read-only helpers, upstream staleness *prevention*, and a
@@ -8,9 +8,10 @@ security-surface pass. Prose orchestration stays the build medium; the tools rem
 fabrication and drift seams that judgment alone kept missing, and feed the model
 evidence rather than substituting a verdict for it. Three stdlib-only modules under
 `tools/` join `span-cost.py`, each with a sibling test suite summed by
-`tools/run_tests.sh`. **Merging does not ship this** — the live install becomes 0.6.0
-only via the release-worktree checkout; live stays v0.5.3 until then. This build bumps
-the working version to **0.6.0-dev**, not a release tag.
+`tools/run_tests.sh`. Merged to `main` 2026-07-12 as a single clean commit (PR #39,
+`64d1e12`, suite 482 green); **released 2026-07-13** via the release-worktree checkout
+of tag `v0.6.0` (merging is not shipping — the checkout is the release act; rollback:
+`checkout v0.5.3`).
 
 > **The enforcement layer (the "e" in the working "A1e" name) was PULLED.** A third
 > adversarial review found the receipt/journal/hook enforcement layer unsound — three
