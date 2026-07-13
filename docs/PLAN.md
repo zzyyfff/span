@@ -59,14 +59,14 @@ agent-handoff v1.x shipped 4 silent-failure patches in 9 days, all on the receiv
 
 The data points are cited as `#N` throughout. Legend so this plan resolves them without the corpus:
 
-- **#1** `pre-handoff-record-checklist.md` — writer-side 15-category checklist from a manual gizmo handoff. The CEO's source artifact.
+- **#1** `pre-handoff-record-checklist.md` — writer-side 15-category checklist from a manual handoff on another project (“project-A”, anonymized). The CEO's source artifact.
 - **#2** `handoff-design-lessons-from-v1-build.md` — 8 builder-side lessons from shipping v1.0.1–1.0.4.
-- **#3** `handoff-receiver-experience.md` — receiver retro of the same gizmo handoff as #1. Surfaced the cwd-trap.
+- **#3** `handoff-receiver-experience.md` — receiver retro of the same project-A handoff as #1. Surfaced the cwd-trap.
 - **#4a** `handoff-active-session-2026-05-31.md` — the bespoke handoff artifact (same-agent round-trip half).
 - **#4b** `handoff-sender-experience-by-claude.md` — sender debrief on writing #4a (codex caught 10 findings 4 same-model passes missed).
 - **#5** `handoff-receiver-experience-by-claude.md` — receiver debrief on #4a. First same-agent round-trip; surfaced marker-vs-work as the failure that survives full continuity.
-- **#6** `handoff-sender-experience-gizmo-2026-06-02.md` — maintenance-arc sender. Surfaced action-induced staleness.
-- **#7** `handoff-receiver-experience-gizmo-2026-06-02.md` — parallel receiver. Surfaced "smooth landing as hazard" + freshness provenance.
+- **#6** `handoff-sender-experience-project-A-2026-06-02.md` (filename anonymized) — maintenance-arc sender. Surfaced action-induced staleness.
+- **#7** `handoff-receiver-experience-project-A-2026-06-02.md` (filename anonymized) — parallel receiver. Surfaced "smooth landing as hazard" + freshness provenance.
 - **#8** dogfood sender debrief (inbox). Caught the `/tmp` violation; codex P1: receiver must read sender debrief.
 - **#9** dogfood receiver debrief (inbox). Surfaced marker-vs-work migrating to the report layer; the harness-projected third layer; ~30% self-catch vs ~70% via external probe.
 
@@ -125,7 +125,7 @@ The canonical home for every problem-concept. System designed against these; eac
 | **Inherited "verified" laundered as fresh** | Memory says "verified: no /api on main." Receiver relays it as current without re-running. The check was real but dated; the receiver makes it sound current. | #5; #7 (no freshness annotation); #9 (sender's "10 rows verified THIS session" inherited into receiver report) | Required pattern per state claim: `claim → source → freshness → checked this session? → evidence`. Inherited claims flagged as inherited |
 | **Action-induced staleness (doc-level)** | Writer commits a doc at hour 6, then acts at hour 10 in a way that invalidates it. Own work outran own documentation. | #6 (`consolidation-assessment.md` "AR PAUSED" then writer MERGED the AR hours later); #4b | De-stale step (cmd-1 step 2) re-checks docs landed earlier this session against later actions |
 | **Action-induced staleness (artifact-internal)** | An artifact's count of itself goes stale the moment another is added. "Corpus has 8 files" while writing the 9th. | #8 (off-by-one: "8 corpus files" while writing the 9th) | Replace hand-maintained counts with computed checks (`ls \| wc -l` in the verification block, not numeric assertions in prose) |
-| **cwd-trap** | Receiver session starts in an empty/stale worktree (`main` while work lives on `feat/foo`). First search finds no code; sub-agent confabulates "this must be an archive repo." | #3 (cwd was stale `main`; all docs+code on `gizmo-pr6`, invisible to a cold session) | Required `git worktree list` + `pwd` + branch check before any substantive action (cmd-3 step 1) |
+| **cwd-trap** | Receiver session starts in an empty/stale worktree (`main` while work lives on `feat/foo`). First search finds no code; sub-agent confabulates "this must be an archive repo." | #3 (cwd was stale `main`; all docs+code on the feature branch (`project-A-pr6`), invisible to a cold session) | Required `git worktree list` + `pwd` + branch check before any substantive action (cmd-3 step 1) |
 | **Confabulating sub-agent** | Sub-agent given a bad path produces a confident wrong story rather than "I couldn't find it." A receiver who trusts it is led astray. | #3 (`Explore` invented "archive repo, real code elsewhere") | Hand sub-agents *verified absolute paths* or don't delegate; rule in global CLAUDE.md |
 | **Go-fast skips orientation** | Receiver told to "go fast" / "continue autonomously" launches into work before reading orienting docs — most likely to skip orientation, most in need of it. | #3 ("get going autonomously" → Explore before reading the roadmap) | Orientation gate not bypassable by speed instructions; documented in the receiver prompt |
 | **Smooth-landing reduces forcing function** | Verification passes; the smoothness itself removes the push to open the deliberate-read layer. A soft landing reads the body less than a hard one. | #7 ("the smoothness was itself a hazard"); #9 (clean table licensed skipping content check) | Open the canonical doc once regardless of match; emit evidence artifact (path + quote + freshness) so the open is enforced |

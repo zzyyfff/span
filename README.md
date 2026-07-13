@@ -44,7 +44,7 @@ sends artifact files to OpenAI** (disclosed before each call; a local sub-agent
 substitute is offered) — see [`SECURITY.md`](SECURITY.md) and
 [`docs/known-limitations.md`](docs/known-limitations.md).
 
-**Requirements:** Claude Code, `git`, `python3`. Paths below are macOS-shaped (`~/.claude/...`); adjust for your platform.
+**Requirements:** Claude Code, `git`, `python3` (tools are stdlib-only). The OpenAI Codex CLI is **optional but recommended** — the audit steps that use it offer a fresh-context Claude sub-agent substitute when it's absent. Paths below are macOS-shaped (`~/.claude/...`); adjust for your platform. Version compatibility, first-run problems, upgrade/rollback: [`docs/troubleshooting.md`](docs/troubleshooting.md).
 
 ## Install
 
@@ -188,3 +188,7 @@ review cycle.
 ## Feedback loop
 
 Span improves at release cadence, not per-user runtime: contributors dogfood, accumulate dev-mode feedback locally (git-ignored, never pushed), and PR **sanitized distillations** into the shipped reference files — distillation is the sanitization boundary. `/span-start` never reads feedback files at runtime.
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) — dev setup is one command (`bash tools/run_tests.sh`), and the file explains the freeze rule that governs when structural changes can land. Docs guide: [`docs/README.md`](docs/README.md). License: [MIT](LICENSE).

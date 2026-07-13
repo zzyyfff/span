@@ -34,7 +34,7 @@ Per model (unattended median; **small n on non-Opus tiers — read as hypothesis
 | fable-5 | 18m04s (n=9) | 3m45s (n=12) |
 | opus-4-7 | 17m11s (n=5) | — |
 
-Usage spread (by project slug, all-era): portfolio 40, sift 28, Here 21, span 18,
+Usage spread (by project slug, all-era): project-B 40, project-C 28, project-D 21, span 18,
 other 15 — the non-span majority that the objective memo requires for weighting holds.
 Run rate since v0.4.0 (2026-06-09 → 2026-07-02, 23 days): 89 runs ≈ **3.9/day** when
 the machine is active. Prior-era headline for continuity: dual-seam audit ≈ 43% of
