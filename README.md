@@ -6,7 +6,7 @@ The problem: when you `/clear` or compact a long session, the agent forgets ever
 
 Span brackets that boundary with structural defenses. `/span-start` (before the clear) routes the session's facts into durable files, re-freshens the docs the next session will read first, and has the result adversarially audited by two independent reviewers. `/span-receive` (after the clear) refuses to trust any of it until it re-verifies the world *this* session, with every claim classed by its actual evidence — verified now, inherited, or unverified — never laundered together.
 
-> **Status: live install v0.5.3.** v0.6.0 was released 2026-07-13 and **rolled back the same day**: its validation window immediately caught a review-debt governor regression on split dev/release installs ([GH #41](https://github.com/zzyyfff/span/issues/41)); 0.6.1 carries the fix and re-releases the batch. The 0.6.0 "A1" batch (sound helper tools — read-only evidence helpers plus a convenience acceptance writer — staleness prevention + security hardening) is on `main`. The enforcement hooks (the "e" that was in the working "A1e" name) were **pulled** after a third adversarial review found the receipt/journal/hook layer unsound; enforcement is deferred to a dedicated hardening effort ([GH #38](https://github.com/zzyyfff/span/issues/38)). There is **no in-line acceptance-enforcement guarantee** in 0.6.0 — see [`docs/known-limitations.md`](docs/known-limitations.md). Actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity, [`SECURITY.md`](SECURITY.md) for the security policy, and [`docs/known-limitations.md`](docs/known-limitations.md) for honest bounds. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (173 runs at the 2026-07-10 rebuild, 154 feedback files, 4 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle4-review.md`](docs/cycle4-review.md).
+> **Status: live install v0.6.0 (released 2026-07-13; rollback `v0.5.3`).** The 0.6.0 "A1" batch (sound helper tools — read-only evidence helpers plus a convenience acceptance writer — staleness prevention + security hardening) is live; pre-release validation caught and fixed a review-debt governor defect on split dev/release installs ([GH #41](https://github.com/zzyyfff/span/issues/41)). The enforcement hooks (the "e" that was in the working "A1e" name) were **pulled** after a third adversarial review found the receipt/journal/hook layer unsound; enforcement is deferred to a dedicated hardening effort ([GH #38](https://github.com/zzyyfff/span/issues/38)). There is **no in-line acceptance-enforcement guarantee** in 0.6.0 — see [`docs/known-limitations.md`](docs/known-limitations.md). Actively dogfooded; see [`CHANGELOG.md`](CHANGELOG.md) for maturity, [`SECURITY.md`](SECURITY.md) for the security policy, and [`docs/known-limitations.md`](docs/known-limitations.md) for honest bounds. Originally designed against a 9-failure corpus; now calibrated by ongoing measurement (173 runs at the 2026-07-10 rebuild, 154 feedback files, 4 review cycles). Architecture: [`docs/PLAN.md`](docs/PLAN.md) (doctrine current; some command mechanics superseded — see its banner). Current decisions: [`docs/cycle4-review.md`](docs/cycle4-review.md).
 
 ## What ships
 
@@ -57,7 +57,7 @@ The release worktree decouples them: merging is not shipping; checking out a rel
 git clone https://github.com/zzyyfff/span && cd span
 
 # one-time: a second checkout of this repo, pinned (detached) to the release tag
-git worktree add --detach ../span-release v0.5.3
+git worktree add --detach ../span-release v0.6.0
 
 # skill links point at the RELEASE worktree
 mkdir -p ~/.claude/skills/span-start ~/.claude/skills/span-receive
@@ -72,6 +72,21 @@ release — the explicit release act, and also the rollback mechanism:
 ```bash
 git -C ../span-release fetch --tags && git -C ../span-release checkout v<X.Y.Z>
 ```
+
+**Contributors running dev-feedback (split dev/release install): set
+`SPAN_DEV_FEEDBACK_DIR`.** With a dev checkout *and* a release worktree, the skills
+write feedback to the env var's dir while each checkout's governor would otherwise
+count only its own `dev-feedback/` — the release copy's is always empty, so the
+review-debt banner would read NOMINAL forever (GH #41). Export an **absolute** path,
+normally the dev checkout's queue, alongside `SPAN_DEV_FEEDBACK=1`:
+
+```bash
+export SPAN_DEV_FEEDBACK_DIR="$HOME/path/to/span/dev-feedback"
+```
+
+Keep it outside any repo you push (feedback is personal, local-only). An invalid
+value — missing dir, relative path, literal `~` — fails loud
+(`SPAN-REVIEW-DEBT: CONFIG-ERROR`), never silently falls back.
 
 Dev sessions in the main checkout can sit on any branch with zero effect on live
 behavior. (A plain clone pinned to a tag works the same if you don't want worktrees.)
