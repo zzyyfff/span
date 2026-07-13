@@ -208,7 +208,53 @@ CAUTION_NEARMISS_BACKLOG = 5
 # hard-pinned to an author's home path. On a public checkout the dir simply does
 # not exist and --check-triggers reports NOMINAL (not-a-maintainer), instead of
 # leaking "~/Developer/tooling/span" into every help string and error.
+# GH #41: this is only the FALLBACK — resolve_feedback_dir() (call time, not
+# import time) prefers --feedback-dir, then SPAN_DEV_FEEDBACK_DIR (the same env
+# var the skill-text writer resolves first). On a split dev/release install the
+# repo-root fallback counts the live checkout's empty dev-feedback/ while
+# feedback is written to the dev repo — the governor goes silently blind — so
+# split installs MUST set the env var (README documents this).
 DEFAULT_FEEDBACK_DIR = os.path.join(os.path.dirname(_HERE), "dev-feedback")
+FEEDBACK_DIR_ENV = "SPAN_DEV_FEEDBACK_DIR"
+
+
+def resolve_feedback_dir(flag_value):
+    """GH #41: resolve the feedback dir at CALL time. Precedence: --feedback-dir
+    (explicit flag) > SPAN_DEV_FEEDBACK_DIR (the writer's env var) > repo-root
+    fallback. Returns (path, None) on success or (None, error_message).
+
+    An EXPLICIT override that is unusable is a configuration ERROR, surfaced
+    loudly — never folded into the public-checkout NOMINAL fallback: a
+    set-but-mistyped override failing open as "not a maintainer machine" is the
+    silent-failure class this resolver exists to kill. Overrides must be
+    absolute AS WRITTEN (the shell writer does not expand a literal `~` or
+    resolve a relative path the way this process would, so those diverge
+    between writer and counter) and free of control characters (the value is
+    echoed into governor output lines a transcript parser reads). Only the
+    repo-root fallback may be absent without error — check_triggers() renders
+    that as the not-a-maintainer NOMINAL."""
+    env = os.environ.get(FEEDBACK_DIR_ENV)
+    if flag_value is not None:
+        path, src = flag_value, "--feedback-dir"
+    elif env:
+        path, src = env, FEEDBACK_DIR_ENV
+    else:
+        return os.path.join(os.path.dirname(_HERE), "dev-feedback"), None
+    if any(ord(c) < 32 or ord(c) == 127 for c in path):
+        return None, f"{src} contains control characters — refusing to use or echo it"
+    if not os.path.isabs(path):
+        return None, (
+            f"{src} must be an absolute path (got {path!r}) — a literal '~' or a "
+            "relative path resolves differently for the shell writer and this tool, "
+            "splitting the queue between two directories"
+        )
+    if not os.path.isdir(path):
+        return None, (
+            f"{src} points to a missing or non-directory path: {path} — fix the "
+            "override; refusing to fall back (a wrong override failing open would "
+            "silently count the wrong queue)"
+        )
+    return path, None
 DEFAULT_REVIEWS = "~/.claude/span-measurements/reviews.jsonl"
 DEFAULT_HISTORY = "~/.claude/span-measurements/history.jsonl"
 
@@ -1495,10 +1541,18 @@ def record_review(label, reviews_path, files, feedback_dir, clear_suspension=Non
         return 1
 
     fd = os.path.expanduser(feedback_dir) if feedback_dir else None
+    if not fd or not os.path.isdir(fd):
+        # GH #41: never record a review against an unverifiable queue — with no
+        # readable feedback dir the still-queued check below cannot run, and a
+        # review row written anyway resets the governor's time axis on nothing.
+        print(
+            "refusing to record review: feedback dir missing or not a directory "
+            f"({fd}) — the still-queued check cannot run (GH #41)",
+            file=sys.stderr,
+        )
+        return 1
     ids = sorted({os.path.basename(f) for f in files})
-    still_queued = []
-    if fd and os.path.isdir(fd):
-        still_queued = [b for b in ids if os.path.isfile(os.path.join(fd, b))]
+    still_queued = [b for b in ids if os.path.isfile(os.path.join(fd, b))]
     if still_queued:
         print(
             "refusing to record review: these named file(s) are still in the queue "
@@ -1584,9 +1638,16 @@ def check_triggers(feedback_dir, reviews_path, history_path):
         print("SPAN-REVIEW-DEBT: NOMINAL (no feedback dir — not a maintainer machine)")
         return 0
 
+    try:
+        _names = os.listdir(fd)
+    except OSError as e:
+        # GH #41: an existing-but-unreadable dir is a config error, not a crash
+        # and not a silent NOMINAL.
+        print(f"SPAN-REVIEW-DEBT: CONFIG-ERROR — feedback dir unreadable: {e}")
+        return 0
     n_files = sum(
         1
-        for n in os.listdir(fd)
+        for n in _names
         if n.endswith(".md") and os.path.isfile(os.path.join(fd, n))
     )
     newest, reviews_exist = newest_review(reviews_path)
@@ -1967,9 +2028,11 @@ def main(argv=None):
     ap.add_argument("--clear-suspension", metavar="EVIDENCE_RUN", default=None,
                     help="with --record-review, also clear an active trim suspension whose "
                          "evidence_run matches (spec 01 §3.4 — the maintainer names the record)")
-    ap.add_argument("--feedback-dir", metavar="DIR", default=DEFAULT_FEEDBACK_DIR,
-                    help=f"dev-feedback dir for --check-triggers; only *.md files directly "
-                         f"in it are counted (default {DEFAULT_FEEDBACK_DIR})")
+    ap.add_argument("--feedback-dir", metavar="DIR", default=None,
+                    help=f"dev-feedback dir for --check-triggers and --record-review; only "
+                         f"*.md files directly in it are counted. Must be an absolute path. "
+                         f"Precedence: this flag > ${FEEDBACK_DIR_ENV} > {DEFAULT_FEEDBACK_DIR} "
+                         f"(GH #41: split dev/release installs must set the env var)")
     ap.add_argument("--reviews", metavar="FILE", default=DEFAULT_REVIEWS,
                     help=f"reviews JSONL for --check-triggers / --record-review "
                          f"(default {DEFAULT_REVIEWS})")
@@ -1990,15 +2053,26 @@ def main(argv=None):
             args.probe_verdict, project=args.probe_project, probe_run=args.probe_run
         )
     if args.record_review is not None:
+        fd, fd_err = resolve_feedback_dir(args.feedback_dir)
+        if fd_err:
+            print(f"refusing to record review: {fd_err}", file=sys.stderr)
+            return 1
         files = list(args.files) if args.files else []
         if args.files_glob:
             files.extend(globmod.glob(os.path.expanduser(args.files_glob)))
         return record_review(
-            args.record_review, args.reviews, files, args.feedback_dir,
+            args.record_review, args.reviews, files, fd,
             clear_suspension=args.clear_suspension,
         )
     if args.check_triggers:
-        return check_triggers(args.feedback_dir, args.reviews, args.history)
+        fd, fd_err = resolve_feedback_dir(args.feedback_dir)
+        if fd_err:
+            # Loud, not silent — but still exit 0: --check-triggers is
+            # informational and never blocks (its documented contract). The
+            # first line is what the skill-text banner surfaces.
+            print(f"SPAN-REVIEW-DEBT: CONFIG-ERROR — {fd_err}")
+            return 0
+        return check_triggers(fd, args.reviews, args.history)
     if args.rebuild_history and args.append_history:
         ap.error("--rebuild-history and --append-history are mutually exclusive")
     if args.rebuild_history and not args.scan:

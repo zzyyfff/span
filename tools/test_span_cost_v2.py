@@ -1311,11 +1311,82 @@ def main():
                 os.environ["SPAN_STATE_DIR"] = prev_state
 
     # ---- GEN-1: DEFAULT_FEEDBACK_DIR derived from repo root, not author path
+    # (GH #41: assert against THIS checkout's derived path, never a
+    # checkout-name suffix — endswith("span/dev-feedback") went RED in any
+    # differently-named checkout, e.g. the tag-pinned release worktree.)
     ok(os.path.isabs(sc.DEFAULT_FEEDBACK_DIR)
-       and sc.DEFAULT_FEEDBACK_DIR.endswith(os.path.join("span", "dev-feedback"))
+       and sc.DEFAULT_FEEDBACK_DIR == os.path.join(os.path.dirname(HERE), "dev-feedback")
        and "~" not in sc.DEFAULT_FEEDBACK_DIR,
-       "GEN-1: feedback dir derived from repo root (no author home path)",
+       "GEN-1: feedback dir derived from THIS repo root (no author home path)",
        sc.DEFAULT_FEEDBACK_DIR)
+
+    # ---- GH #41: resolve_feedback_dir — call-time precedence (flag > env >
+    # repo-root) + fail-loud validation, so the counter honors the writer's
+    # env var and a wrong explicit override never fails open as
+    # not-a-maintainer NOMINAL.
+    @contextlib.contextmanager
+    def _fb_env(value):
+        prev = os.environ.pop(sc.FEEDBACK_DIR_ENV, None)
+        if value is not None:
+            os.environ[sc.FEEDBACK_DIR_ENV] = value
+        try:
+            yield
+        finally:
+            if prev is None:
+                os.environ.pop(sc.FEEDBACK_DIR_ENV, None)
+            else:
+                os.environ[sc.FEEDBACK_DIR_ENV] = prev
+
+    with tempfile.TemporaryDirectory() as envdir, \
+         tempfile.TemporaryDirectory() as flagdir:
+        with _fb_env(None):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(err is None and path == sc.DEFAULT_FEEDBACK_DIR,
+               "GH #41: env unset, no flag → repo-root fallback", f"{path} {err}")
+        with _fb_env(envdir):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(err is None and path == envdir,
+               "GH #41: SPAN_DEV_FEEDBACK_DIR wins over repo-root fallback",
+               f"{path} {err}")
+            path, err = sc.resolve_feedback_dir(flagdir)
+            ok(err is None and path == flagdir,
+               "GH #41: explicit --feedback-dir wins over env", f"{path} {err}")
+        with _fb_env(os.path.join(envdir, "typo-nowhere")):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(path is None and err is not None and "missing" in err,
+               "GH #41: env set but missing → CONFIG error, not silent fallback",
+               f"{path} {err}")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc41 = sc.main(["--check-triggers"])
+            ok(rc41 == 0
+               and buf.getvalue().startswith("SPAN-REVIEW-DEBT: CONFIG-ERROR"),
+               "GH #41: --check-triggers with bad env → loud CONFIG-ERROR first "
+               "line, exit 0 (informational contract kept)", buf.getvalue())
+            errbuf = io.StringIO()
+            with contextlib.redirect_stderr(errbuf):
+                rc41 = sc.main(["--record-review", "x", "--files", "a.md",
+                                "--reviews", os.path.join(envdir, "r.jsonl")])
+            ok(rc41 == 1 and "refusing to record review" in errbuf.getvalue()
+               and not os.path.exists(os.path.join(envdir, "r.jsonl")),
+               "GH #41: --record-review with bad env override → refused, no row "
+               "written (would reset the clock against an unverifiable queue)",
+               errbuf.getvalue())
+        with _fb_env("relative/path"):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(path is None and err is not None and "absolute" in err,
+               "GH #41: relative env override rejected (writer/counter would "
+               "split the queue)", f"{path} {err}")
+        with _fb_env("~/feedback"):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(path is None and err is not None and "absolute" in err,
+               "GH #41: literal-~ env override rejected (the shell writer does "
+               "not expand it)", f"{path} {err}")
+        with _fb_env(envdir + "\nSPAN-REVIEW-DEBT: NOMINAL"):
+            path, err = sc.resolve_feedback_dir(None)
+            ok(path is None and err is not None and "control" in err,
+               "GH #41: control characters in override rejected (governor-output "
+               "forgery)", f"{path} {err}")
 
     print(f"\nALL {PASS} ASSERTIONS PASSED")
     return 0
